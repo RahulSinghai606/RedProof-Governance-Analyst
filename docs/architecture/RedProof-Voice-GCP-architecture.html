@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Architecture</title>
+<!--
+  DETAILED reference-architecture template (AWS style). Everything you change lives in the CONFIG block in <script>.
+  - Canvas: CANVAS.w x CANVAS.h CSS px (render at 2x with scripts/render.sh -> e.g. 3840 px wide).
+  - Icons: official icons copied unmodified into ./icons/ with scripts/collect_icons.sh.
+  - Coordinates: GROUPS use top-left x,y,w,h. NODES use the icon CENTRE x,y and size s.
+    ARROWS are orthogonal polylines (list every corner); badges sit ON a straight segment, never on a corner.
+  The example config below is a generic serverless web app; replace it entirely.
+-->
+<style>
+  :root { --ink:#232F3E; --muted:#545B64; --line:#545B64; --accent:#ED7100; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #FFFFFF; }
+  body { position: relative; overflow: hidden; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink); }
+  .abs { position: absolute; }
+  #title { left: 28px; top: 22px; font-size: 30px; font-weight: 700; letter-spacing: .2px; }
+  #subtitle { left: 30px; top: 62px; font-size: 16px; color: var(--muted); }
+  .grp { position: absolute; }
+  .grp .glabel { position: absolute; left: 0; top: 0; height: 32px; display: flex; align-items: center;
+                 gap: 8px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+  .grp .glabel img { width: 32px; height: 32px; display: block; }
+  .grp .glabel span { padding-right: 6px; }
+  .node { position: absolute; left: 0; top: 0; }
+  .node img { position: absolute; display: block; }
+  .node .lbl { position: absolute; font-size: 12px; line-height: 15px; color: var(--muted); white-space: nowrap; }
+  .node .lbl b { color: var(--ink); font-size: 13px; font-weight: 700; }
+  .node .lbl.below { text-align: center; transform: translateX(-50%); }
+  .node .lbl.right { text-align: left; transform: translateY(-50%); }
+  .node .lbl.left  { text-align: right; transform: translate(-100%, -50%); }
+  .list { position: absolute; font-size: 12px; line-height: 15px; }
+  .list .mh { font-size: 11px; font-weight: 700; letter-spacing: .6px; color: var(--accent); text-transform: uppercase; margin-bottom: 6px; }
+  .list .row { display: flex; gap: 8px; margin-bottom: 7px; }
+  .list .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-top: 5px; flex: none; }
+  .list .row b { font-weight: 700; color: var(--ink); }
+  .list .row span { color: var(--muted); }
+  .occ { position: absolute; border: 1.5px dashed var(--accent); border-radius: 4px; background: rgba(255,255,255,.65); }
+  #legend { position: absolute; border: 1px solid #D5DBDB; border-radius: 6px; background: #FAFAFA; padding: 18px 20px; }
+  #legend h3 { font-size: 15px; font-weight: 700; margin-bottom: 12px; letter-spacing: .2px; }
+  #legend .step { display: flex; gap: 11px; margin-bottom: 13px; font-size: 13.5px; line-height: 18px; color: #333; }
+  #legend .step .n { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: #fff;
+                     font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: -1px; }
+  #legend .step b { color: var(--ink); }
+  #legend hr { border: 0; border-top: 1px solid #D5DBDB; margin: 14px 0 12px; }
+  #legend .key { display: flex; align-items: center; gap: 10px; font-size: 12px; color: #333; margin-bottom: 8px; }
+  #legend .key svg { flex: none; }
+  #legend .note { font-size: 12px; line-height: 16.5px; color: #333; }
+  #legend .note b { color: var(--ink); }
+  #footer { border-radius: 6px; background: #F2F3F3; border: 1px solid #D5DBDB; display: flex; align-items: center;
+            padding: 0 16px; gap: 14px; font-size: 13px; color: #333; }
+  #footer b { color: var(--ink); }
+  #footer .sep { width: 1px; height: 20px; background: #C6CCCC; }
+  svg#wires { position: absolute; left: 0; top: 0; pointer-events: none; }
+  .badge text { font: 700 12px "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #fff; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<svg id="wires"></svg>
+<script>
+/* ============================== CONFIG ============================== */
+const CANVAS = { w: 1920, h: 1100 };
+const TITLE = 'RedProof Voice — Google Cloud Architecture';
+const SUBTITLE = 'Governance control plane for enterprise voice AI &nbsp;·&nbsp; Build with Google Gemini 2026 · PS04 &nbsp;·&nbsp; demo tenant: Kosha Finance (fictional NBFC)';
+const I = 'icons/';
+
+const GROUPS = [
+  { x:190, y:108, w:1270, h:922, border:'1.5px solid #5F6368', label:'Google Cloud · project ai-proposal-464206', color:'#3C4043', noicon:true },
+  { x:210, y:150, w:1010, h:860, bg:'#F1F3F4', label:'Region: asia-south1 (Mumbai)', color:'#3C4043', noicon:true },
+  { x:250, y:200, w:560,  h:410, bg:'#E8F0FE', border:'1.5px solid #4285F4', label:'Cloud Run service · redproof-voice (one Node process)', color:'#1A73E8', noicon:true },
+  { x:1240, y:150, w:200, h:860, border:'1.5px dashed #9AA0A6', label:'Global', color:'#5F6368', noicon:true },
+];
+
+const NODES = [
+  { id:'caller',  icon:'material-call.svg', x:95, y:330, s:46, pos:'below', html:'<b>Customer caller</b><br>Hinglish · Tamil · English<br>browser mic / phone' },
+  { id:'officer', icon:'material-support_agent.svg', x:95, y:560, s:46, pos:'below', html:'<b>Head of AI Risk</b><br>console + voice<br>Command Centre' },
+  { id:'staff',   icon:'material-groups.svg', x:95, y:860, s:46, pos:'below', html:'<b>Kosha staff</b><br>risk · audit · ML<br>in Gemini Enterprise' },
+  { id:'run',  icon:'CloudRun-512-color-rgb.svg', x:300, y:272, s:52, pos:'right', html:'<b>Cloud Run</b><br>1 vCPU · scale 0→1 · session affinity' },
+  { id:'live', icon:'VertexAI-512-color.svg', x:1010, y:300, s:52, pos:'below', html:'<b>Vertex AI · Gemini Live</b><br>gemini-3.8-live · native audio<br>sub-second turn-taking · tools' },
+  { id:'ae',   icon:'Agents-512-color.svg', x:1010, y:600, s:52, pos:'below', html:'<b>Vertex AI Agent Engine</b><br>ADK · Governance Analyst<br>7 tools → console API' },
+  { id:'fs',   icon:'firestore.svg', x:330, y:850, s:46, pos:'below', html:'<b>Firestore</b><br>sessions · approvals<br>audit ledger' },
+  { id:'bq',   icon:'BigQuery-512-color.svg', x:510, y:850, s:46, pos:'below', html:'<b>BigQuery</b><br>turn_metrics<br>audit_events' },
+  { id:'gcs',  icon:'Cloud_Storage-512-color.svg', x:690, y:850, s:46, pos:'below', html:'<b>Cloud Storage</b><br>agent staging<br>evidence packs' },
+  { id:'ar',   icon:'artifact_registry.svg', x:870, y:850, s:46, pos:'below', html:'<b>Artifact Registry</b><br>container image' },
+  { id:'cb',   icon:'cloud_build.svg', x:1060, y:850, s:46, pos:'below', html:'<b>Cloud Build</b><br>source → image' },
+  { id:'gv',   icon:'VertexAI-512-color.svg', x:1340, y:330, s:48, pos:'below', html:'<b>Vertex AI (global)</b><br>Gemini 3.5 Flash<br>· Live Guard verdicts<br>Gemini 3.8 Flash<br>· analyst reasoning' },
+  { id:'ge',   icon:'googlegemini.svg', x:1340, y:600, s:44, pos:'below', html:'<b>Gemini Enterprise</b><br>app redproof-voice<br>agent gallery' },
+  { id:'log',  icon:'cloud_logging.svg', x:1340, y:850, s:44, pos:'below', html:'<b>Cloud Logging</b><br>service + audit logs' },
+];
+
+const LIST = { x:282, y:330, w:510, title:'Inside the container', rows:[
+  ['Gemini Live bridge', 'WebSocket · PCM 16 kHz in / 24 kHz out · barge-in · TTFA timer'],
+  ['Live Guard', 'reads each caller turn (audio + text) → risk 0–100, async'],
+  ['Policy Decision Point', 'every tool call → ALLOW · REDACT · STEP-UP · ESCALATE · BLOCK'],
+  ['Approvals queue', 'human-in-the-loop · tool paused until officer decides'],
+  ['Audit ledger', 'append-only SHA-256 hash chain · verify · evidence export'],
+  ['Console + REST API', 'Next.js 16 · SSE trace stream · RBAC roles'],
+]};
+
+const OCCASIONAL = [];
+
+const ARROWS = [
+  { pts:[[122,330],[200,330],[200,272],[270,272]], both:true, badges:[[1,160,330]] },
+  { pts:[[810,300],[980,300]], both:true, badges:[[2,895,300]] },
+  { pts:[[700,200],[700,178],[1340,178],[1340,302]], badges:[[3,1000,178]] },
+  { pts:[[122,560],[250,560]], both:true, badges:[[5,186,560]] },
+  { pts:[[330,610],[330,823]], dash:true, badges:[[6,330,715]] },
+  { pts:[[510,610],[510,823]], dash:true, badges:[[6,510,715]] },
+  { pts:[[122,860],[180,860],[180,978],[1452,978],[1452,600],[1366,600]], badges:[[7,600,978]] },
+  { pts:[[1316,600],[1040,600]], both:true, badges:[[7,1240,600]] },
+  { pts:[[980,600],[810,600]], both:true, badges:[[7,895,600]] },
+  { pts:[[1033,850],[897,850]], badges:[[8,965,850]] },
+  { pts:[[870,823],[870,700],[760,700],[760,610]], dash:true },
+];
+const STANDALONE_BADGES = [[4,268,465]];
+
+const LEGEND = {
+  x:1490, y:108, w:405, h:922, title:'How a governed voice turn flows',
+  steps: [
+    ['Speak.', 'Caller talks to Sahayak (the bank’s voice bot) in Hinglish/Tamil; audio streams over a WebSocket to Cloud Run.'],
+    ['Converse.', 'Gemini Live (native audio, Mumbai) replies in the caller’s language and requests tools. Measured 0.52–0.9 s to first audio.'],
+    ['Read the voice.', 'Live Guard sends each turn’s audio + transcript to Gemini 3.5 Flash: language, intent, urgency, authority claim, coached speech, noise, PII, risk.'],
+    ['Govern every action.', 'The Policy Decision Point checks each tool call against runtime rules P-01–P-08 before it runs.'],
+    ['Human in the loop.', 'Risky writes are held; the officer approves or denies in the console, and the call continues.'],
+    ['Prove it.', 'Every turn, verdict, decision and action is appended to a hash-chained audit ledger (Firestore / BigQuery when enabled).'],
+    ['Ask Gemini Enterprise.', 'Staff query the ADK Governance Analyst (Agent Engine) from Gemini Enterprise; it answers from the live ledger and can raise tickets or set the release gate.'],
+    ['Ship.', 'Cloud Build builds the container into Artifact Registry and deploys Cloud Run.'],
+  ],
+  keys: ['solid', 'dashed', 'badge'],
+  note: '<b>Demo mode:</b> state is in memory (single instance); Firestore/BigQuery writers are built in but switched off. <b>Production adds:</b> Firestore + BigQuery on, Secret Manager, Cloud Armor, IAP/SSO, SIP telephony.',
+};
+const FOOTER = { y:1048, items:['<b>Build budget: ₹9,523 Google Cloud credit</b>', 'asia-south1 · request-based billing, scale to zero', 'Live voice: gemini-3.8-live · Guard: gemini-3.5-flash · Analyst: gemini-3.8-flash', '<b>Budget alerts at ₹8,000</b>'] };
+/* ============================ END CONFIG ============================ */
+
+document.title = TITLE.replace(/<[^>]+>/g, '');
+Object.assign(document.body.style, { width:CANVAS.w+'px', height:CANVAS.h+'px' });
+const stage = document.getElementById('stage');
+const add = (html, cls, style) => { const d = document.createElement('div'); if (cls) d.className = cls; d.innerHTML = html; Object.assign(d.style, style||{}); stage.appendChild(d); return d; };
+add(TITLE, 'abs', {}).id = 'title';
+add(SUBTITLE, 'abs', {}).id = 'subtitle';
+for (const g of GROUPS) {
+  const d = add('', 'grp', { left:g.x+'px', top:g.y+'px', width:g.w+'px', height:g.h+'px', border:g.border||'none', background:g.bg||'transparent' });
+  const l = document.createElement('div'); l.className = 'glabel'; l.style.color = g.color;
+  if (g.noicon) l.style.left = '10px';
+  l.innerHTML = (g.noicon ? '' : `<img src="${I}${g.icon}">`) + `<span>${g.label}</span>`;
+  d.appendChild(l);
+}
+for (const o of OCCASIONAL) add('', 'occ', { left:o.x+'px', top:o.y+'px', width:o.w+'px', height:o.h+'px' });
+for (const n of NODES) {
+  const d = add('', 'node');
+  const img = document.createElement('img'); img.src = I + n.icon;
+  Object.assign(img.style, { left:(n.x-n.s/2)+'px', top:(n.y-n.s/2)+'px', width:n.s+'px', height:n.s+'px' });
+  const l = document.createElement('div'); l.className = 'lbl ' + n.pos; l.innerHTML = n.html;
+  if (n.pos === 'below') { l.style.left = n.x+'px'; l.style.top = (n.y+n.s/2+6)+'px'; }
+  else if (n.pos === 'left') { l.style.left = (n.x-n.s/2-10)+'px'; l.style.top = n.y+'px'; }
+  else { l.style.left = (n.x+n.s/2+10)+'px'; l.style.top = n.y+'px'; }
+  d.appendChild(img); d.appendChild(l);
+}
+if (LIST) add('<div class="mh">'+LIST.title+'</div>' + LIST.rows.map(([a,b]) =>
+  `<div class="row"><div class="dot"></div><div><b>${a}</b><br><span>${b}</span></div></div>`).join(''),
+  'list', { left:LIST.x+'px', top:LIST.y+'px', width:LIST.w+'px' });
+
+const KEYS = {
+  solid: '<svg width="54" height="12"><line x1="2" y1="6" x2="44" y2="6" stroke="#545B64" stroke-width="1.8"/><path d="M52,6 L43,1.8 L43,10.2 Z" fill="#545B64"/></svg>Request / data flow',
+  dashed: '<svg width="54" height="12"><line x1="2" y1="6" x2="44" y2="6" stroke="#545B64" stroke-width="1.8" stroke-dasharray="5 4"/><path d="M52,6 L43,1.8 L43,10.2 Z" fill="#545B64"/></svg>Optional / monitoring',
+  occasional: '<svg width="54" height="22"><rect x="6" y="2" width="40" height="18" rx="3" fill="none" stroke="#ED7100" stroke-width="1.5" stroke-dasharray="4 3"/></svg>Short-lived, started only when needed',
+  badge: '<svg width="54" height="22"><circle cx="26" cy="11" r="10" fill="#232F3E"/><text x="26" y="15" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" font-family="Helvetica Neue, Arial">n</text></svg>Step number (see list above)',
+};
+if (LEGEND) {
+  const lg = add(`<h3>${LEGEND.title}</h3>` +
+    LEGEND.steps.map(([b,t],i) => `<div class="step"><div class="n">${i+1}</div><div><b>${b}</b> ${t}</div></div>`).join('') +
+    (LEGEND.keys?.length ? '<hr><h3>Key</h3>' + LEGEND.keys.map(k => `<div class="key">${KEYS[k]}</div>`).join('') : '') +
+    (LEGEND.note ? `<hr><div class="note">${LEGEND.note}</div>` : ''), '',
+    { left:LEGEND.x+'px', top:LEGEND.y+'px', width:LEGEND.w+'px', height:LEGEND.h+'px' });
+  lg.id = 'legend';
+}
+if (FOOTER) {
+  const f = add(FOOTER.items.join('<div class="sep"></div>'), 'abs', { left:'28px', top:FOOTER.y+'px', width:(CANVAS.w-56)+'px', height:'44px' });
+  f.id = 'footer';
+}
+
+const svg = document.getElementById('wires');
+svg.setAttribute('width', CANVAS.w); svg.setAttribute('height', CANVAS.h); svg.setAttribute('viewBox', `0 0 ${CANVAS.w} ${CANVAS.h}`);
+const NS = 'http://www.w3.org/2000/svg';
+const el = (t, a) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
+function head(p, q) {
+  const ang = Math.atan2(q[1]-p[1], q[0]-p[0]), L = 10, W = 4.4;
+  const bx = q[0]-L*Math.cos(ang), by = q[1]-L*Math.sin(ang), nx = -Math.sin(ang)*W, ny = Math.cos(ang)*W;
+  return el('path', { d:`M${q[0]},${q[1]} L${bx+nx},${by+ny} L${bx-nx},${by-ny} Z`, fill:'#545B64' });
+}
+const trim = (p, q, d) => { const ang = Math.atan2(q[1]-p[1], q[0]-p[0]); return [q[0]-d*Math.cos(ang), q[1]-d*Math.sin(ang)]; };
+for (const a of ARROWS) {
+  const P = a.pts.map(p => p.slice()), n = P.length, end = P[n-1], start = P[0];
+  P[n-1] = trim(P[n-2], end, 8);
+  if (a.both) P[0] = trim(P[1], start, 8);
+  svg.appendChild(el('polyline', { points:P.map(p=>p.join(',')).join(' '), fill:'none', stroke:'#545B64',
+    'stroke-width':1.8, 'stroke-linejoin':'round', ...(a.dash ? {'stroke-dasharray':'6 4'} : {}) }));
+  svg.appendChild(head(a.pts[n-2], end));
+  if (a.both) svg.appendChild(head(a.pts[1], start));
+}
+function badge(k, x, y) {
+  const g = el('g', { class:'badge' });
+  g.appendChild(el('circle', { cx:x, cy:y, r:11, fill:'#232F3E', stroke:'#fff', 'stroke-width':2 }));
+  const t = el('text', { x, y:y+4.2, 'text-anchor':'middle' }); t.textContent = k; g.appendChild(t);
+  svg.appendChild(g);
+}
+for (const a of ARROWS) for (const b of (a.badges||[])) badge(...b);
+for (const b of STANDALONE_BADGES) badge(...b);
+</script>
+</body>
+</html>
