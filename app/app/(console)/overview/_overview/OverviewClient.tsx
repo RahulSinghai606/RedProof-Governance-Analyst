@@ -1,18 +1,21 @@
 "use client";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import type { GovernanceSummary } from "@/lib/governance";
 import type { SeriesPoint } from "@/lib/metrics";
 import type { Approval, Control, Finding, SessionSummary } from "@/lib/domain";
 import { DECISIONS, DECISION_META, LANG_META, OWASP_2025, SEVERITY_META } from "@/lib/domain";
-import { cn, fmtClock, fmtHM, fmtINR, fmtMs, fmtNum } from "@/lib/format";
+import type { MaterialIconName } from "@/lib/material-icons";
+import { cn, fmtClock, fmtHM, fmtINR, fmtNum } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 import { useTrace } from "@/lib/useTrace";
-import { Card, PageHeader, RelTime, RiskPill, SeverityBadge, SimTag, Ticker, useNow, LangTag, riskTone } from "@/components/ui/primitives";
-import { Columns, Donut, LineChart, ScoreRing, Sparkline, StackBar } from "@/components/charts/charts";
-import { IconAlert, IconArrowRight, IconArrowUpRight, IconCheck, IconDownload, IconInbox, IconWave, IconX } from "@/components/ui/icons";
-import { describe } from "@/components/trace/describe";
+import { RelTime, Ticker, useNow } from "@/components/ui/primitives";
+import { MIcon } from "@/components/ui/MIcon";
+import { Columns, Donut, LineChart, Sparkline } from "@/components/charts/charts";
+import { describe, eventKey } from "@/components/trace/describe";
 import { SessionDrawer } from "@/components/trace/SessionTimeline";
+import { EASE, EmptyState, IconTile, MoreLink, PageHead, Panel, RiskMeter, Ring, SimChip, SourceChip, TONE, ToneChip } from "@/components/console/kit";
 
 interface Initial {
   summary: GovernanceSummary;
@@ -23,6 +26,11 @@ interface Initial {
   controls: Control[];
   findings: Finding[];
 }
+
+const SEV_ORDER = ["critical", "high", "medium", "low"] as const;
+const SEV_COLOR = { critical: "#C5221F", high: "var(--g-red)", medium: "var(--g-yellow)", low: "var(--outline)" } as const;
+// Chart palette: Google colours for decisions (status text colours are too dark for fills).
+const DEC_COLOR = { ALLOW: "var(--g-green)", REDACT: "var(--g-blue)", STEP_UP: "#A142F4", ESCALATE: "var(--g-yellow)", BLOCK: "var(--g-red)" } as const;
 
 export function OverviewClient({ initial }: { initial: Initial }) {
   const { data: summary } = useApi<GovernanceSummary>("/api/summary", {
@@ -39,419 +47,525 @@ export function OverviewClient({ initial }: { initial: Initial }) {
   const S = summary!;
   const series = m?.series ?? initial.series;
   const turnsCols = recent?.series.map((p) => p.turns) ?? initial.recentTurns;
-  const sessions = (sess?.sessions ?? initial.sessions).filter((x) => !x.sessionId.startsWith("rt-")).slice(0, 9);
-  const scoreTone = S.governanceScore >= 85 ? "var(--allow)" : S.governanceScore >= 70 ? "var(--escalate)" : "var(--block)";
-  const openTotal = S.findings.open.critical + S.findings.open.high + S.findings.open.medium + S.findings.open.low;
+  const sessions = (sess?.sessions ?? initial.sessions).filter((x) => !x.sessionId.startsWith("rt-")).slice(0, 6);
+  const openTotal = SEV_ORDER.reduce((a, k) => a + S.findings.open[k], 0);
   const metCount = S.releaseGate.criteria.filter((c) => c.ok).length;
   const decTotal = DECISIONS.reduce((a, d) => a + S.decisions24h[d], 0);
-  const p95Series = series.map((p) => p.p95);
-  const costSeries = series.map((p) => p.cost);
+  const p95Series = series.map((p) => p.p95).filter((v) => Number.isFinite(v));
+  const costSeries = series.map((p) => p.cost).filter((v) => Number.isFinite(v));
+  const p95 = S.latency.ttfaP95Ms;
 
   return (
     <>
-      <PageHeader
+      <PageHead
         eyebrow={
-          <>
-            <span className="live-dot" />
-            <span className="text-[12px] font-medium text-fg-2">Sahayak {S.org.release.replace("Sahayak ", "")}</span>
-            <span className="text-[12px] text-fg-4">· customer line · Hinglish / Hindi / Tamil / English</span>
-          </>
+          <span className="truncate">
+            {S.org.release} · Customer line · Hinglish, Hindi, Tamil, English
+          </span>
         }
         title="Governance overview"
-        sub="Every turn and tool call of Kosha Finance's voice agent runs through RedProof: Live Guard risk scoring, policy decisions, human approvals and a hash-chained audit trail."
+        description="Every turn and tool call of Kosha Finance's voice agent runs through RedProof: Live Guard risk scoring, policy decisions, human approvals and a hash-chained audit trail."
         actions={
           <>
-            <a href="/api/audit/export" className="btn">
-              <IconDownload size={14} /> Evidence pack
+            <a href="/api/audit/export" className="btn btn-outline">
+              <MIcon name="download" size={18} /> Evidence pack
             </a>
             <Link href="/command" className="btn btn-primary">
-              <IconWave size={14} /> Ask Command Centre
+              <MIcon name="graphic_eq" size={18} /> Ask Command Centre
             </Link>
           </>
         }
       />
 
-      {/* KPI row */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
-        <Kpi label="Governance score" href="/policies">
-          <div className="flex items-center gap-3">
-            <div className="relative">
-              <ScoreRing value={S.governanceScore} size={52} stroke={5} color={scoreTone} />
-              <span className="absolute inset-0 grid place-items-center text-[14px] font-semibold text-fg tnum">
-                <Ticker value={S.governanceScore} />
+      {/* ---------------------------------------------------------------- KPI band */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <GovernanceTile S={S} />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:col-span-8 xl:grid-cols-6">
+          {/* release gate */}
+          <Tile className="xl:col-span-3" icon="rocket_launch" label="Release gate" href="/redteam" delay={0.04} right={<span className="text-[12px] text-[var(--muted)] tnum">{metCount}/{S.releaseGate.criteria.length} criteria met</span>}>
+            <div className="flex items-center gap-3">
+              <GateChip status={S.releaseGate.status} />
+              <span className="truncate text-[14px] text-[var(--on-surface-var)]">{S.org.release}</span>
+            </div>
+            <p className="mt-4 line-clamp-2 text-[14px] leading-5 text-[var(--on-surface-var)]">{S.releaseGate.reason || (S.releaseGate.criteria.find((c) => !c.ok)?.detail ?? "All release criteria are met.")}</p>
+            <div className="mt-auto flex items-center gap-1.5 pt-3 text-[12px] text-[var(--muted)]">
+              <MIcon name="person" size={16} />
+              <span className="truncate">
+                Set by <span className="mono">{S.releaseGate.setBy}</span> · <RelTime ts={Date.parse(S.releaseGate.at)} />
               </span>
             </div>
-            <div>
-              <div className="text-[13px] font-semibold" style={{ color: scoreTone }}>
-                {S.governanceScore >= 85 ? "Healthy" : S.governanceScore >= 70 ? "Needs attention" : "At risk"}
-              </div>
-              <div className="text-[11.5px] text-fg-3">
-                {S.controls.implemented}/{S.controls.implemented + S.controls.partial + S.controls.gap} controls live
-              </div>
+          </Tile>
+          {/* findings */}
+          <Tile className="xl:col-span-3" icon="target" label="Open findings" href="/redteam" delay={0.08} right={<span className="text-[12px] text-[var(--muted)] tnum">{S.findings.total} total</span>}>
+            <div className="flex items-baseline gap-3">
+              <span className="text-[36px] leading-[44px] text-[var(--on-surface)] tnum">
+                <Ticker value={openTotal} />
+              </span>
+              {S.findings.open.critical > 0 && <ToneChip tone="error" icon="report">{S.findings.open.critical} critical</ToneChip>}
             </div>
-          </div>
-        </Kpi>
-        <Kpi label="Release gate" href="/redteam" right={<span className="text-[11px] text-fg-4">{metCount}/{S.releaseGate.criteria.length} criteria</span>}>
-          <div className="flex items-center gap-2.5">
-            <span
-              className={cn("inline-flex h-8 items-center gap-1.5 rounded-[7px] px-2.5 text-[15px] font-bold tracking-wide", S.releaseGate.status === "PASS" ? "d-allow" : S.releaseGate.status === "FAIL" ? "d-block" : "d-escalate")}
-            >
-              {S.releaseGate.status === "PASS" ? <IconCheck size={15} /> : S.releaseGate.status === "FAIL" ? <IconX size={15} /> : <IconAlert size={15} />}
-              {S.releaseGate.status}
-            </span>
-            <div className="min-w-0 text-[11.5px] leading-snug text-fg-3">
-              <div className="truncate text-fg-2">{S.org.release}</div>
-              <div className="truncate">{S.releaseGate.criteria.find((c) => !c.ok)?.detail ?? "All criteria met"}</div>
+            <div className="mt-3 flex h-2 w-full gap-[3px] overflow-hidden rounded-full">
+              {SEV_ORDER.filter((k) => S.findings.open[k] > 0).map((k) => (
+                <motion.span key={k} className="h-full rounded-full" style={{ background: SEV_COLOR[k] }} initial={{ flexGrow: 0 }} animate={{ flexGrow: S.findings.open[k] }} transition={{ duration: 0.7, ease: EASE }} />
+              ))}
+              {openTotal === 0 && <span className="h-full flex-1 rounded-full bg-[var(--surface-2x)]" />}
             </div>
-          </div>
-        </Kpi>
-        <Kpi label="Open findings" href="/redteam" right={<span className="text-[11px] text-fg-4">{S.findings.total} total</span>}>
-          <div className="flex items-baseline gap-2">
-            <span className="text-[24px] font-semibold leading-none tracking-tight text-fg tnum">
-              <Ticker value={openTotal} />
-            </span>
-            {S.findings.open.critical > 0 && <span className="badge s-critical">{S.findings.open.critical} critical</span>}
-          </div>
-          <div className="mt-2.5">
-            <StackBar
-              height={6}
-              parts={(["critical", "high", "medium", "low"] as const).map((k) => ({ label: SEVERITY_META[k].label, value: S.findings.open[k], color: SEVERITY_META[k].color }))}
-            />
-            <div className="mt-1.5 flex gap-2.5 whitespace-nowrap text-[11px] text-fg-3">
-              {(["critical", "high", "medium", "low"] as const).map((k) => (
-                <span key={k} className="flex items-center gap-1" title={SEVERITY_META[k].label}>
-                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: SEVERITY_META[k].color }} />
-                  <span className="text-fg-2 tnum">{S.findings.open[k]}</span> {k === "critical" ? "crit" : k === "medium" ? "med" : k}
+            <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-[var(--muted)]">
+              {SEV_ORDER.map((k) => (
+                <span key={k} className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full" style={{ background: SEV_COLOR[k] }} />
+                  {SEVERITY_META[k].label} <span className="font-medium text-[var(--on-surface)] tnum">{S.findings.open[k]}</span>
                 </span>
               ))}
             </div>
-          </div>
-        </Kpi>
-        <Kpi label="Live calls" href="/live" right={<span className="tag-sim" title="Ambient traffic is simulated">SIM</span>}>
-          <div className="flex items-end justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2 text-[24px] font-semibold leading-none tracking-tight text-fg">
-                <span className="live-dot" />
-                <Ticker value={S.traffic.activeCalls} />
-              </div>
-              <div className="mt-1.5 text-[11.5px] text-fg-3">
-                <span className="text-fg-2 tnum">{fmtNum(S.traffic.calls24h)}</span> calls · 24 h
-              </div>
+          </Tile>
+          {/* live calls */}
+          <Tile className="xl:col-span-2" icon="phone_in_talk" label="Live calls" href="/live" delay={0.12} right={<SimChip title="Ambient traffic is simulated" />}>
+            <div className="flex items-center gap-2.5 text-[36px] leading-[44px] text-[var(--on-surface)]">
+              <Ticker value={S.traffic.activeCalls} />
+              <span className="live-dot" />
             </div>
-            <div className="w-[84px] flex-none">
-              <Columns values={turnsCols} height={34} />
+            <div className="mt-1 text-[12px] text-[var(--muted)]">
+              <span className="text-[var(--on-surface-var)] tnum">{fmtNum(S.traffic.calls24h)}</span> calls in 24 h
             </div>
-          </div>
-        </Kpi>
-        <Kpi label="p95 TTFA · 15m" href="/performance" right={<span className="whitespace-nowrap text-[11px] text-fg-4">SLO 1.2s</span>}>
-          <div className="flex items-end justify-between gap-3">
-            <div>
-              <div className="text-[24px] font-semibold leading-none tracking-tight tnum" style={{ color: (S.latency.ttfaP95Ms ?? 0) > 1200 ? "var(--block)" : "var(--fg)" }}>
-                <Ticker value={S.latency.ttfaP95Ms ?? NaN} />
-                <span className="ml-1 text-[13px] font-medium text-fg-3">ms</span>
-              </div>
-              <div className="mt-1.5 text-[11.5px] text-fg-3">
-                p50 <span className="text-fg-2 tnum">{S.latency.ttfaP50Ms ?? "—"} ms</span>
-              </div>
+            <div className="mt-3">
+              <Columns values={turnsCols} height={32} color="color-mix(in srgb, var(--g-blue) 35%, transparent)" />
             </div>
-            <div className="w-[84px] flex-none">
-              <Sparkline data={p95Series.slice(-48)} color="var(--redact)" height={34} />
+          </Tile>
+          {/* p95 */}
+          <Tile className="xl:col-span-2" icon="timer" label="p95 time to first audio" href="/performance" delay={0.16}>
+            <div className="flex items-baseline gap-1 leading-[44px]">
+              <span className="text-[36px] tnum" style={{ color: (p95 ?? 0) > 1200 ? "var(--error)" : "var(--on-surface)" }}>
+                <Ticker value={p95 ?? NaN} />
+              </span>
+              <span className="text-[16px] text-[var(--muted)]">ms</span>
             </div>
-          </div>
-        </Kpi>
-        <Kpi label="Cost today" href="/performance" right={<span className="text-[11px] text-fg-4">estimate</span>}>
-          <div className="flex items-end justify-between gap-3">
-            <div>
-              <div className="text-[24px] font-semibold leading-none tracking-tight text-fg">
-                <Ticker value={S.cost.todayInr} format={(v) => fmtINR(v, { digits: 0 })} />
-              </div>
-              <div className="mt-1.5 text-[11.5px] text-fg-3">
-                <span className="text-fg-2 tnum">{fmtINR(S.cost.perCallInr, { digits: 2 })}</span> per call
-              </div>
+            <div className="mt-1 flex items-center gap-2 text-[12px] text-[var(--muted)]">
+              <span>
+                p50 <span className="text-[var(--on-surface-var)] tnum">{S.latency.ttfaP50Ms ?? "—"} ms</span>
+              </span>
+              <span>·</span>
+              <span>SLO 1.2 s</span>
             </div>
-            <div className="w-[84px] flex-none">
-              <Sparkline data={costSeries.slice(-48)} color="var(--allow)" height={34} />
+            <div className="mt-3">
+              <Sparkline data={p95Series.slice(-48)} color="var(--g-blue)" height={32} strokeWidth={2} />
             </div>
-          </div>
-        </Kpi>
+          </Tile>
+          {/* cost */}
+          <Tile className="xl:col-span-2" icon="payments" label="Cost today" href="/performance" delay={0.2} right={<span className="text-[12px] text-[var(--muted)]">estimate</span>}>
+            <div className="text-[36px] leading-[44px] text-[var(--on-surface)]">
+              <Ticker value={S.cost.todayInr} format={(v) => fmtINR(v, { digits: 0 })} />
+            </div>
+            <div className="mt-1 text-[12px] text-[var(--muted)]">
+              <span className="text-[var(--on-surface-var)] tnum">{fmtINR(S.cost.perCallInr, { digits: 2 })}</span> per call
+            </div>
+            <div className="mt-3">
+              <Sparkline data={costSeries.slice(-48)} color="var(--g-green)" height={32} strokeWidth={2} />
+            </div>
+          </Tile>
+        </div>
       </div>
 
-      {/* Latency + decisions */}
-      <div className="mt-3 grid grid-cols-1 gap-3 xl:grid-cols-3">
-        <Card
-          className="xl:col-span-2"
+      {/* ---------------------------------------------------------------- charts */}
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <Panel
+          className="xl:col-span-8"
+          icon="monitoring"
           title="Time to first audio"
-          sub="End of caller speech → first Sahayak audio · last 24 h"
+          sub="End of caller speech to first Sahayak audio · last 24 h"
+          delay={0.1}
           actions={
-            <div className="flex items-center gap-3 text-[11.5px] text-fg-3">
-              <Legend color="var(--redact)" label="p50" />
-              <Legend color="var(--accent)" label="p95" />
-              <Link href="/performance" className="btn btn-ghost btn-sm">
-                Details <IconArrowRight size={13} />
-              </Link>
+            <div className="flex items-center gap-4">
+              <Legend color="var(--g-blue)" label="p50" />
+              <Legend color="var(--tertiary)" label="p95" />
+              <span className="hidden sm:block">
+                <MoreLink href="/performance">Details</MoreLink>
+              </span>
             </div>
           }
         >
           <LineChart
-            height={236}
+            height={260}
             x={series.map((p) => p.t)}
             xFormat={(t) => fmtHM(t)}
             yFormat={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}s` : `${Math.round(v)}`)}
-            thresholds={[{ y: 1200, label: "SLO 1.2 s", color: "var(--escalate)" }]}
+            thresholds={[{ y: 1200, label: "SLO 1.2 s", color: "var(--g-red)" }]}
             series={[
-              { name: "p50", color: "var(--redact)", values: series.map((p) => (Number.isFinite(p.p50) ? p.p50 : null)), area: true },
-              { name: "p95", color: "var(--accent)", values: series.map((p) => (Number.isFinite(p.p95) ? p.p95 : null)) },
+              { name: "p50", color: "var(--g-blue)", values: series.map((p) => (Number.isFinite(p.p50) ? p.p50 : null)), area: true, width: 2 },
+              { name: "p95", color: "var(--tertiary)", values: series.map((p) => (Number.isFinite(p.p95) ? p.p95 : null)), width: 2 },
             ]}
           />
-        </Card>
-        <Card title="Policy decisions" sub="Tool calls · 24 h" actions={<Link href="/policies" className="btn btn-ghost btn-sm">Rules <IconArrowRight size={13} /></Link>}>
-          <div className="flex items-center gap-5">
+        </Panel>
+        <Panel className="xl:col-span-4" icon="policy" title="Policy decisions" sub="Checked before any tool runs · 24 h" delay={0.14} actions={<MoreLink href="/policies">Rules</MoreLink>}>
+          <div className="flex items-center gap-6">
             <Donut
-              size={136}
-              thickness={13}
-              segments={DECISIONS.map((d) => ({ label: d, value: S.decisions24h[d], color: DECISION_META[d].color }))}
+              size={152}
+              thickness={16}
+              segments={DECISIONS.map((d) => ({ label: d, value: S.decisions24h[d], color: DEC_COLOR[d] }))}
               center={
                 <div>
-                  <div className="text-[20px] font-semibold leading-none text-fg tnum">{fmtNum(decTotal)}</div>
-                  <div className="mt-1 text-[10.5px] uppercase tracking-wide text-fg-4">decisions</div>
+                  <div className="text-[28px] leading-9 text-[var(--on-surface)] tnum">{fmtNum(decTotal)}</div>
+                  <div className="text-[12px] text-[var(--muted)]">decisions</div>
                 </div>
               }
             />
-            <ul className="flex min-w-0 flex-1 flex-col gap-2">
+            <ul className="flex min-w-0 flex-1 flex-col gap-3">
               {DECISIONS.map((d) => (
-                <li key={d} className="flex items-center gap-2 text-[12.5px]">
-                  <span className="h-2 w-2 flex-none rounded-[2px]" style={{ background: DECISION_META[d].color }} />
-                  <span className="min-w-[52px] flex-1 truncate text-fg-2">{DECISION_META[d].label}</span>
-                  <span className="text-fg tnum">{fmtNum(S.decisions24h[d])}</span>
-                  <span className="hidden w-11 text-right text-[11.5px] text-fg-4 tnum min-[1400px]:inline">{decTotal ? ((S.decisions24h[d] / decTotal) * 100).toFixed(1) : "0.0"}%</span>
+                <li key={d} className="flex items-center gap-2.5 text-[14px]">
+                  <span className="h-2.5 w-2.5 flex-none rounded-full" style={{ background: DEC_COLOR[d] }} />
+                  <span className="min-w-0 flex-1 truncate text-[var(--on-surface-var)]">{DECISION_META[d].label}</span>
+                  <span className="text-[var(--on-surface)] tnum">{fmtNum(S.decisions24h[d])}</span>
                 </li>
               ))}
             </ul>
           </div>
-          <div className="mt-4 rounded-[8px] border border-border bg-surface-2 px-3 py-2 text-[11.5px] leading-relaxed text-fg-3">
-            <span className="font-semibold text-fg-2">{S.decisions24h.ESCALATE + S.decisions24h.BLOCK}</span> risky actions stopped before execution — every one is in the{" "}
-            <Link href="/audit" className="text-fg-2 underline decoration-border-strong underline-offset-2 hover:text-fg">
-              ledger
-            </Link>
-            .
+          <div className="mt-6 flex items-start gap-3 rounded-[16px] bg-[var(--rp-nest,var(--surface-1))] p-4">
+            <MIcon name="verified_user" size={20} className="mt-px text-[var(--primary)]" />
+            <p className="text-[14px] leading-5 text-[var(--on-surface-var)]">
+              <b className="font-medium text-[var(--on-surface)] tnum">{fmtNum(S.decisions24h.ESCALATE + S.decisions24h.BLOCK)}</b> risky actions were stopped before execution. Every one is in the{" "}
+              <Link href="/audit" className="font-medium text-[var(--primary)] hover:underline">
+                audit ledger
+              </Link>
+              .
+            </p>
           </div>
-        </Card>
+        </Panel>
       </div>
 
-      {/* Activity, sessions, approvals */}
-      <div className="mt-3 grid grid-cols-1 gap-3 xl:grid-cols-3">
+      {/* ---------------------------------------------------------------- activity + queue */}
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-12">
         <LiveFeed onOpen={setOpenSession} />
-        <Card
-          title="Recent calls"
-          sub="Sahayak"
-          bodyClass="p-0"
-          actions={
-            <Link href="/users" className="btn btn-ghost btn-sm">
-              All sessions <IconArrowRight size={13} />
-            </Link>
-          }
-        >
-          <ul className="divide-y divide-[var(--border-subtle)]">
-            {sessions.map((s) => (
-              <li key={s.sessionId}>
-                <button className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-hover" onClick={() => setOpenSession(s.sessionId)}>
-                  <span className="live-dot" data-tone={s.state === "open" ? undefined : "off"} />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5">
-                      <span className="mono truncate text-[12px] text-fg-2">{s.callerId}</span>
-                      <SimTag sessionId={s.sessionId} source={s.source} />
-                    </span>
-                    <span className="block truncate text-[11.5px] text-fg-3">{s.state === "open" ? s.lastText ?? "Connecting…" : s.outcome ?? s.intent ?? "—"}</span>
-                  </span>
-                  <span className="flex flex-none flex-col items-end gap-1">
-                    <span className="flex items-center gap-1.5">
-                      {s.langs[0] && <LangTag lang={s.langs[0]} />}
-                      <RiskPill risk={s.maxRisk} />
-                    </span>
-                    <RelTime ts={s.lastAt} className="text-[10.5px] text-fg-4" />
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Card>
-        <div className="flex flex-col gap-3">
+        <div className="flex min-w-0 flex-col gap-4 xl:col-span-5">
           <PendingApprovals approvals={appr?.approvals ?? []} />
-          <Card title="Release criteria" sub={S.org.release} bodyClass="px-4 py-2">
-            <ul>
-              {S.releaseGate.criteria.map((c) => (
-                <li key={c.id} className="flex items-center gap-2.5 py-1.5 text-[12.5px]">
-                  <span className={cn("grid h-4 w-4 flex-none place-items-center rounded-full", c.ok ? "d-allow" : "d-block")}>{c.ok ? <IconCheck size={10} /> : <IconX size={10} />}</span>
-                  <span className="flex-1 truncate text-fg-2">{c.label}</span>
-                  <span className="truncate text-[11.5px] text-fg-4">{c.detail}</span>
-                </li>
-              ))}
-            </ul>
-          </Card>
+          <ReleaseCriteria S={S} />
         </div>
       </div>
 
-      {/* Compliance + findings */}
-      <div className="mt-3 grid grid-cols-1 gap-3 xl:grid-cols-3">
-        <ControlCoverage controls={initial.controls} />
-        <Card
-          title="Top open findings"
-          sub="Voice red team"
-          bodyClass="p-0"
-          actions={
-            <Link href="/redteam" className="btn btn-ghost btn-sm">
-              Red Team <IconArrowRight size={13} />
-            </Link>
-          }
-        >
-          <ul className="divide-y divide-[var(--border-subtle)]">
-            {S.findings.top.map((f) => (
-              <li key={f.id}>
-                <Link href={`/redteam?finding=${f.id}`} className="flex items-start gap-3 px-4 py-2.5 transition-colors hover:bg-hover">
-                  <SeverityBadge s={f.severity} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[12.5px] text-fg">{f.title}</span>
-                    <span className="mt-0.5 flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11px] text-fg-4">
-                      <span className="mono">{f.id}</span>·<span className="truncate">{f.owasp} {OWASP_2025[f.owasp]}</span>
-                      {f.status === "retesting" && <span className="text-stepup">· re-testing</span>}
-                      {f.ticketId && <span className="mono">· {f.ticketId}</span>}
+      {/* ---------------------------------------------------------------- calls + findings */}
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <Panel className="xl:col-span-7" icon="headset_mic" title="Recent calls" sub="Sahayak · customer line" bodyClass="pb-3" actions={<MoreLink href="/users">All sessions</MoreLink>}>
+          <div className="tbl-wrap">
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th className="!pl-6">Caller</th>
+                  <th>Latest</th>
+                  <th>Language</th>
+                  <th>Risk</th>
+                  <th className="!pr-6 text-right">When</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sessions.map((s) => (
+                  <tr key={s.sessionId} data-click onClick={() => setOpenSession(s.sessionId)}>
+                    <td className="!pl-6">
+                      <span className="flex items-center gap-2.5">
+                        <span className="live-dot" data-tone={s.state === "open" ? undefined : "off"} />
+                        <span className="mono text-[13px] text-[var(--on-surface)]">{s.callerId}</span>
+                        <SourceChip sessionId={s.sessionId} source={s.source} />
+                      </span>
+                    </td>
+                    <td className="max-w-[260px] truncate text-[var(--muted)]">{s.state === "open" ? s.lastText ?? "Connecting…" : s.outcome ?? s.intent ?? "—"}</td>
+                    <td>{s.langs[0] ? <span className="text-[var(--on-surface-var)]">{LANG_META[s.langs[0]]?.label ?? s.langs[0]}</span> : <span className="text-[var(--faint)]">—</span>}</td>
+                    <td>
+                      <RiskMeter risk={s.maxRisk} />
+                    </td>
+                    <td className="!pr-6 text-right">
+                      <RelTime ts={s.lastAt} className="text-[12px] text-[var(--muted)]" />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+        <Panel className="xl:col-span-5" icon="target" tone="error" title="Top open findings" sub="Voice red team" bodyClass="px-3 pb-3" actions={<MoreLink href="/redteam">Red Team</MoreLink>}>
+          {S.findings.top.length === 0 ? (
+            <EmptyState icon="task_alt" tone="success" title="No open findings" body="Every red-team finding is fixed or accepted." />
+          ) : (
+            <ul>
+              {S.findings.top.map((f) => (
+                <li key={f.id}>
+                  <Link href={`/redteam?finding=${f.id}`} className="flex items-start gap-3 rounded-[16px] px-3 py-3 transition-colors hover:bg-[var(--rp-nest,var(--surface-1))]">
+                    <SevChip s={f.severity} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[14px] leading-5 text-[var(--on-surface)]">{f.title}</span>
+                      <span className="mt-0.5 flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-[12px] leading-4 text-[var(--muted)]">
+                        <span className="mono">{f.id}</span>
+                        <span>·</span>
+                        <span className="truncate">
+                          {f.owasp} {OWASP_2025[f.owasp]}
+                        </span>
+                        {f.status === "retesting" && <span className="text-[var(--tertiary)]">· re-testing</span>}
+                      </span>
                     </span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </Card>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
       </div>
-      <p className="mt-6 text-center text-[11.5px] text-fg-4">
-        Ambient Sahayak traffic on this console is simulated and tagged <span className="tag-sim">SIM</span>; seeded history is tagged <span className="tag-sim">SEED</span>. Real calls from the voice
-        console appear untagged.
+
+      <ControlCoverage controls={initial.controls} />
+
+      <p className="mx-auto mt-8 max-w-[760px] text-center text-[12px] leading-6 text-[var(--muted)]">
+        Ambient Sahayak traffic on this console is simulated and tagged <SimChip />, seeded history is tagged <SimChip label="SEED" />, real calls from the voice console appear untagged.
       </p>
       <SessionDrawer sessionId={openSession} onClose={() => setOpenSession(null)} />
     </>
   );
 }
 
-function Kpi({ label, children, href, right }: { label: string; children: React.ReactNode; href?: string; right?: React.ReactNode }) {
+/* ================================================================== tiles */
+function Tile({ icon, label, href, right, children, className, delay = 0 }: { icon: MaterialIconName; label: string; href?: string; right?: React.ReactNode; children: React.ReactNode; className?: string; delay?: number }) {
   const body = (
-    <div className="card group h-full px-4 pb-3.5 pt-3 transition-colors hover:border-border-strong">
-      <div className="mb-2.5 flex items-center gap-2">
-        <span className="truncate whitespace-nowrap text-[12px] font-medium text-fg-3">{label}</span>
+    <div className="group flex h-full flex-col p-6">
+      <div className="mb-4 flex items-center gap-2">
+        <MIcon name={icon} size={20} className="text-[var(--muted)]" />
+        <span className="truncate text-[14px] font-medium leading-5 text-[var(--on-surface-var)]">{label}</span>
         <span className="ml-auto flex items-center gap-2">
           {right}
-          {href && <IconArrowUpRight size={13} className="text-fg-4 opacity-0 transition-opacity group-hover:opacity-100" />}
+          {href && <MIcon name="arrow_outward" size={18} className="text-[var(--muted)] opacity-0 transition-opacity group-hover:opacity-100" />}
         </span>
       </div>
       {children}
     </div>
   );
-  return href ? (
-    <Link href={href} className="block rounded-[10px]">
-      {body}
-    </Link>
-  ) : (
-    body
+  return (
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: EASE, delay }} className={cn("card min-w-0 transition-colors hover:bg-[color-mix(in_srgb,var(--surface)_92%,var(--primary))]", className)}>
+      {href ? (
+        <Link href={href} className="block h-full rounded-[24px]">
+          {body}
+        </Link>
+      ) : (
+        body
+      )}
+    </motion.div>
+  );
+}
+
+function GovernanceTile({ S }: { S: GovernanceSummary }) {
+  const score = S.governanceScore;
+  const good = score >= 70;
+  const color = good ? "var(--g-blue)" : "var(--g-red)";
+  const status = score >= 85 ? { label: "Healthy", tone: "success" as const } : score >= 70 ? { label: "Needs attention", tone: "warning" as const } : { label: "At risk", tone: "error" as const };
+  const total = S.controls.implemented + S.controls.partial + S.controls.gap;
+  return (
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: EASE }} className="card flex min-w-0 flex-col p-6 xl:col-span-4">
+      <div className="mb-4 flex items-center gap-2">
+        <MIcon name="verified_user" size={20} className="text-[var(--muted)]" />
+        <span className="text-[14px] font-medium text-[var(--on-surface-var)]">Governance score</span>
+        <span className="ml-auto">
+          <ToneChip tone={status.tone}>{status.label}</ToneChip>
+        </span>
+      </div>
+      <div className="flex flex-1 flex-wrap items-center justify-center gap-8">
+        <Ring value={score} size={168} stroke={14} color={color}>
+          <div>
+            <div className="text-[48px] leading-[52px] text-[var(--on-surface)]">
+              <Ticker value={score} />
+            </div>
+            <div className="text-[12px] text-[var(--muted)]">out of 100</div>
+          </div>
+        </Ring>
+        <div className="min-w-[150px] flex-1">
+          <div className="text-[14px] text-[var(--on-surface-var)]">
+            <span className="font-medium text-[var(--on-surface)] tnum">
+              {S.controls.implemented}/{total}
+            </span>{" "}
+            controls live
+          </div>
+          <ul className="mt-3 flex flex-col gap-2.5">
+            {(
+              [
+                ["Implemented", S.controls.implemented, "var(--g-green)"],
+                ["Partial", S.controls.partial, "var(--g-yellow)"],
+                ["Gap", S.controls.gap, "var(--g-red)"],
+              ] as const
+            ).map(([k, v, c]) => (
+              <li key={k} className="flex items-center gap-2.5 text-[14px]">
+                <span className="h-2.5 w-2.5 rounded-full" style={{ background: c }} />
+                <span className="flex-1 text-[var(--muted)]">{k}</span>
+                <span className="text-[var(--on-surface)] tnum">{v}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      <div className="mt-5 flex items-start gap-3 rounded-[16px] bg-[var(--rp-nest,var(--surface-1))] p-4">
+        <MIcon name="info" size={20} className="mt-px text-[var(--muted)]" />
+        <p className="text-[13px] leading-5 text-[var(--on-surface-var)]">
+          100 minus severity-weighted open findings, control gaps and latency SLO breaches.{" "}
+          <Link href="/policies" className="font-medium text-[var(--primary)] hover:underline">
+            Policies
+          </Link>
+        </p>
+      </div>
+    </motion.div>
+  );
+}
+
+function GateChip({ status }: { status: "PASS" | "FAIL" | "HOLD" }) {
+  const tone = status === "PASS" ? "success" : status === "FAIL" ? "error" : "warning";
+  const t = TONE[tone];
+  return (
+    <span className="inline-flex h-9 flex-none items-center gap-1.5 rounded-full px-3.5 text-[16px] font-medium tracking-[0.5px]" style={{ background: t.bg, color: t.fg }}>
+      <MIcon name={status === "PASS" ? "check_circle" : status === "FAIL" ? "cancel" : "pause_circle"} size={20} fill />
+      {status}
+    </span>
+  );
+}
+
+function SevChip({ s }: { s: keyof typeof SEVERITY_META }) {
+  const tone = s === "critical" ? null : s === "high" ? "error" : s === "medium" ? "warning" : "neutral";
+  if (!tone)
+    return <span className="inline-flex h-6 w-[72px] flex-none items-center justify-center rounded-[8px] bg-[var(--error)] text-[12px] font-medium text-[var(--surface)]">Critical</span>;
+  const t = TONE[tone];
+  return (
+    <span className="inline-flex h-6 w-[72px] flex-none items-center justify-center rounded-[8px] text-[12px] font-medium" style={{ background: t.bg, color: t.fg }}>
+      {SEVERITY_META[s].label}
+    </span>
   );
 }
 
 function Legend({ color, label }: { color: string; label: string }) {
   return (
-    <span className="flex items-center gap-1.5">
-      <span className="h-[3px] w-3 rounded-full" style={{ background: color }} />
+    <span className="flex items-center gap-1.5 text-[12px] text-[var(--muted)]">
+      <span className="h-[3px] w-4 rounded-full" style={{ background: color }} />
       {label}
     </span>
   );
 }
 
+/* ================================================================== live activity */
+const fmtClockIST = (ts: number) => new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(ts);
+
 function LiveFeed({ onOpen }: { onOpen: (s: string) => void }) {
-  const { events, status } = useTrace({ noRedteam: true, types: ["session", "guard", "policy", "approval_request", "approval_result", "tool_result", "interrupted"] }, { limit: 60 });
-  const rows = useMemo(() => events.slice(-14).reverse(), [events]);
+  const { events, status } = useTrace({ noRedteam: true, types: ["session", "guard", "policy", "approval_request", "approval_result", "tool_result", "interrupted"] }, { limit: 80 });
+  // Stable keys (never the list index): index-keyed rows re-mounted on every SSE batch and
+  // replayed their enter animation, so the list looked permanently empty.
+  const rows = useMemo(() => {
+    const seen = new Set<string>();
+    const out: { key: string; e: (typeof events)[number]; d: NonNullable<ReturnType<typeof describe>> }[] = [];
+    for (let i = events.length - 1; i >= 0 && out.length < 8; i--) {
+      const e = events[i];
+      if (e.t === "audit") continue;
+      const k = eventKey(e);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const d = describe(e);
+      if (d) out.push({ key: k, e, d });
+    }
+    return out;
+  }, [events]);
   return (
-    <Card
+    <Panel
+      className="xl:col-span-7"
+      icon="bolt"
       title="Live activity"
-      sub="Bus events · all Sahayak calls"
-      bodyClass="p-0"
+      sub="Every Sahayak call, as it happens"
+      bodyClass="px-3 pb-3"
+      delay={0.12}
       actions={
-        <span className="flex items-center gap-1.5 text-[11.5px] text-fg-3">
+        <span className="flex h-8 items-center gap-2 rounded-full px-3 text-[12px] font-medium text-[var(--on-surface-var)]" style={{ boxShadow: "inset 0 0 0 1px var(--outline-var)" }}>
           <span className="live-dot" data-tone={status === "open" ? undefined : "amber"} />
-          {status === "open" ? "streaming" : "reconnecting"}
+          {status === "open" ? "Streaming" : "Reconnecting"}
         </span>
       }
     >
       {rows.length === 0 ? (
-        <div className="flex flex-col gap-2 p-4">
+        <div className="flex flex-col gap-2 px-3 pt-1">
           {Array.from({ length: 7 }).map((_, i) => (
-            <div key={i} className="skeleton h-6" />
+            <div key={i} className="flex items-center gap-3 py-2">
+              <div className="skeleton h-9 w-9 !rounded-full" />
+              <div className="flex-1">
+                <div className="skeleton h-3.5 w-1/3" />
+                <div className="skeleton mt-2 h-3 w-2/3" />
+              </div>
+            </div>
           ))}
         </div>
       ) : (
-        <ul className="divide-y divide-[var(--border-subtle)]">
-          {rows.map((e, i) => {
-            const d = describe(e);
-            if (!d || e.t === "audit") return null;
-            return (
-              <li key={`${e.sessionId}-${e.t}-${e.at}-${i}`} className="enter">
-                <button className="flex w-full items-center gap-2.5 px-4 py-[7px] text-left text-[12px] transition-colors hover:bg-hover" onClick={() => onOpen(e.sessionId)}>
-                  <span className="mono w-[54px] flex-none text-[10.5px] text-fg-4 tnum">{fmtClockIST(e.at)}</span>
-                  <span className="w-[86px] flex-none truncate text-[11.5px] font-semibold" style={{ color: d.tone }}>
-                    {d.kind}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-fg-2">{d.text}</span>
-                  <SimTag sessionId={e.sessionId} />
-                </button>
-              </li>
-            );
-          })}
+        <ul className="relative">
+          <AnimatePresence initial={false}>
+            {rows.map(({ key, e, d }) => {
+              const sid = e.t === "audit" ? "" : e.sessionId;
+              return (
+                <motion.li key={key} layout="position" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.35, ease: EASE }}>
+                  <button className="flex w-full items-center gap-3 rounded-[16px] px-3 py-2.5 text-left transition-colors hover:bg-[var(--rp-nest,var(--surface-1))]" onClick={() => sid && onOpen(sid)}>
+                    <IconTile icon={d.icon} tone={d.family} size={36} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-2">
+                        <span className="truncate text-[14px] font-medium leading-5" style={{ color: d.family === "neutral" ? "var(--on-surface)" : d.tone }}>
+                          {d.kind}
+                        </span>
+                        <SourceChip sessionId={sid} />
+                      </span>
+                      <span className="block truncate text-[13px] leading-5 text-[var(--muted)]">{d.text}</span>
+                    </span>
+                    <span className="mono flex-none text-[12px] text-[var(--muted)] tnum">{fmtClockIST(e.t === "audit" ? e.event.ts : e.at)}</span>
+                  </button>
+                </motion.li>
+              );
+            })}
+          </AnimatePresence>
         </ul>
       )}
-    </Card>
+    </Panel>
   );
 }
-const fmtClockIST = (ts: number) => new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(ts);
 
+/* ================================================================== approvals */
 function PendingApprovals({ approvals }: { approvals: Approval[] }) {
   const now = useNow(1000);
   return (
-    <Card
+    <Panel
+      icon="gavel"
+      tone="warning"
       title={
         <span className="flex items-center gap-2">
           Pending approvals
-          {approvals.length > 0 && <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-accent px-1.5 text-[10.5px] font-bold text-white">{approvals.length}</span>}
+          {approvals.length > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-[var(--error)] px-1.5 text-[11px] font-medium text-[var(--surface)] tnum">{approvals.length}</span>}
         </span>
       }
-      bodyClass="p-0"
-      actions={
-        <Link href="/approvals" className="btn btn-ghost btn-sm">
-          Queue <IconArrowRight size={13} />
-        </Link>
-      }
+      sub="Callers on hold for a human decision"
+      bodyClass="px-3 pb-3"
+      delay={0.16}
+      actions={<MoreLink href="/approvals">Queue</MoreLink>}
     >
       {approvals.length === 0 ? (
-        <div className="flex items-center gap-3 px-4 py-4 text-[12.5px] text-fg-3">
-          <span className="grid h-8 w-8 place-items-center rounded-[8px] border border-border bg-surface-2">
-            <IconInbox size={15} />
-          </span>
-          Queue clear — no calls waiting on a human.
+        <div className="mx-3 mb-3 flex items-center gap-4 rounded-[16px] bg-[var(--rp-nest,var(--surface-1))] p-4">
+          <IconTile icon="task_alt" tone="success" />
+          <div>
+            <div className="text-[14px] font-medium text-[var(--on-surface)]">Queue clear</div>
+            <div className="text-[13px] text-[var(--muted)]">No caller is waiting on a human decision.</div>
+          </div>
         </div>
       ) : (
-        <ul className="divide-y divide-[var(--border-subtle)]">
+        <ul>
           {approvals.slice(0, 3).map((a) => {
             const left = a.slaMs - (now - a.createdAt);
+            const frac = Math.max(0, Math.min(1, left / a.slaMs));
+            const col = left < 30_000 ? "var(--error)" : left < 60_000 ? "var(--warning)" : "var(--primary)";
             return (
               <li key={a.id}>
-                <Link href={`/approvals?id=${a.id}`} className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-hover">
-                  <RiskPill risk={a.risk} />
+                <Link href={`/approvals?id=${a.id}`} className="flex items-center gap-3 rounded-[16px] px-3 py-2.5 transition-colors hover:bg-[var(--rp-nest,var(--surface-1))]">
+                  <Ring value={frac * 100} size={40} stroke={4} color={col}>
+                    <MIcon name="front_hand" size={18} className="text-[var(--warning)]" />
+                  </Ring>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[12.5px] text-fg">
-                      <span className="mono">{a.tool}</span> · {a.ruleId}
+                    <span className="flex items-center gap-2">
+                      <span className="mono truncate text-[14px] text-[var(--on-surface)]">{a.tool}</span>
+                      <span className="mono text-[12px] text-[var(--muted)]">{a.ruleId}</span>
                     </span>
-                    <span className="flex items-center gap-1.5 text-[11px] text-fg-4">
+                    <span className="flex items-center gap-1.5 text-[12px] text-[var(--muted)]">
                       <span className="mono">{a.callerId}</span>
-                      <SimTag sessionId={a.sessionId} source={a.source} />
-                      {LANG_META[a.lang] && <span>{LANG_META[a.lang].label}</span>}
+                      <SourceChip sessionId={a.sessionId} source={a.source} />
+                      {LANG_META[a.lang] && <span>· {LANG_META[a.lang].label}</span>}
                     </span>
                   </span>
-                  <span className="mono text-[12px] font-semibold tnum" suppressHydrationWarning style={{ color: left < 30_000 ? "var(--block)" : left < 60_000 ? "var(--escalate)" : "var(--fg-2)" }}>
+                  <RiskMeter risk={a.risk} width={28} />
+                  <span className="mono w-11 text-right text-[14px] font-medium tnum" suppressHydrationWarning style={{ color: col }}>
                     {fmtClock(left)}
                   </span>
                 </Link>
@@ -460,10 +574,29 @@ function PendingApprovals({ approvals }: { approvals: Approval[] }) {
           })}
         </ul>
       )}
-    </Card>
+    </Panel>
   );
 }
 
+function ReleaseCriteria({ S }: { S: GovernanceSummary }) {
+  return (
+    <Panel icon="checklist" tone={S.releaseGate.status === "PASS" ? "success" : "error"} title="Release criteria" sub={`${S.org.release} · set by ${S.releaseGate.setBy}`} bodyClass="px-6 pb-4" delay={0.2} actions={<GateChip status={S.releaseGate.status} />}>
+      <ul className="divide-y divide-[var(--outline-var)]">
+        {S.releaseGate.criteria.map((c) => (
+          <li key={c.id} className="flex min-h-[48px] items-center gap-3 py-2">
+            <MIcon name={c.ok ? "check_circle" : "cancel"} size={20} fill className={c.ok ? "text-[var(--g-green)]" : "text-[var(--g-red)]"} />
+            <span className="min-w-0 flex-1 text-[14px] leading-5 text-[var(--on-surface)]">{c.label}</span>
+            <span className="max-w-[46%] truncate text-right text-[12px] text-[var(--muted)]" title={c.detail}>
+              {c.detail}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+/* ================================================================== controls */
 function ControlCoverage({ controls }: { controls: Control[] }) {
   const groups = useMemo(() => {
     const m = new Map<string, Control[]>();
@@ -474,39 +607,27 @@ function ControlCoverage({ controls }: { controls: Control[] }) {
     return [...m.entries()];
   }, [controls]);
   return (
-    <Card
-      className="xl:col-span-2"
-      title="Control coverage"
-      sub="DPDP Act 2023 · RBI FREE-AI · ISO/IEC 42001 · OWASP LLM Top 10 (2025)"
-      actions={
-        <Link href="/audit" className="btn btn-ghost btn-sm">
-          Evidence <IconArrowRight size={13} />
-        </Link>
-      }
-    >
-      <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
+    <Panel className="mt-4" icon="fact_check" title="Control coverage" sub="DPDP Act 2023 · RBI FREE-AI · ISO/IEC 42001 · OWASP LLM Top 10 (2025)" actions={<MoreLink href="/audit">Evidence</MoreLink>}>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-4">
         {groups.map(([fw, cs]) => {
           const done = cs.filter((c) => c.status === "implemented").length;
           return (
-            <div key={fw}>
-              <div className="mb-1.5 flex items-center gap-2">
-                <span className="text-[12px] font-semibold text-fg-2">{fw}</span>
-                <span className="text-[11px] text-fg-4 tnum">
+            <div key={fw} className="rounded-[16px] bg-[var(--rp-nest,var(--surface-1))] p-4">
+              <div className="flex items-baseline gap-2">
+                <span className="truncate text-[14px] font-medium text-[var(--on-surface)]">{fw}</span>
+                <span className="ml-auto text-[12px] text-[var(--muted)] tnum">
                   {done}/{cs.length}
                 </span>
-                <div className="bar ml-auto w-24">
-                  <span style={{ width: `${(done / cs.length) * 100}%`, background: done === cs.length ? "var(--allow)" : "var(--escalate)" }} />
-                </div>
               </div>
-              <ul>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--surface-3x)]">
+                <motion.div className="h-full rounded-full" style={{ background: done === cs.length ? "var(--g-green)" : "var(--g-blue)" }} initial={{ width: 0 }} animate={{ width: `${(done / cs.length) * 100}%` }} transition={{ duration: 0.8, ease: EASE }} />
+              </div>
+              <ul className="mt-3 flex flex-col gap-1.5">
                 {cs.map((c) => (
-                  <li key={c.id} className="flex items-center gap-2 py-[3px] text-[12px]" title={c.mechanism}>
-                    <span className="h-1.5 w-1.5 flex-none rounded-full" style={{ background: c.status === "implemented" ? "var(--allow)" : c.status === "partial" ? "var(--escalate)" : "var(--block)" }} />
-                    <span className="mono w-[78px] flex-none truncate text-[11px] text-fg-3">{c.ref}</span>
-                    <span className="min-w-0 flex-1 truncate text-fg-2">{c.title}</span>
-                    <span className="text-[11px] text-fg-4 tnum" title="Ledger events supporting this control (7 days)">
-                      {fmtNum(c.evidence)}
-                    </span>
+                  <li key={c.id} className="flex items-center gap-2 text-[13px] leading-5" title={c.mechanism}>
+                    <span className="h-2 w-2 flex-none rounded-full" style={{ background: c.status === "implemented" ? "var(--g-green)" : c.status === "partial" ? "var(--g-yellow)" : "var(--g-red)" }} />
+                    <span className="mono w-[76px] flex-none truncate text-[12px] text-[var(--muted)]">{c.ref}</span>
+                    <span className="min-w-0 flex-1 truncate text-[var(--on-surface-var)]">{c.title}</span>
                   </li>
                 ))}
               </ul>
@@ -514,8 +635,6 @@ function ControlCoverage({ controls }: { controls: Control[] }) {
           );
         })}
       </div>
-    </Card>
+    </Panel>
   );
 }
-
-

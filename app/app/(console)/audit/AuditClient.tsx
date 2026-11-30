@@ -2,11 +2,12 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "@/components/providers";
-import { Card, DecisionBadge, Drawer, Empty, Hash, KV, PageHeader, RelTime, SimTag, Ticker } from "@/components/ui/primitives";
-import { IconAlert, IconArrowUpRight, IconChain, IconCheck, IconDownload, IconHash, IconLock, IconRefresh, IconSearch, IconShield, IconX } from "@/components/ui/icons";
+import { Banner, Card, CopyButton, DecisionBadge, Drawer, Empty, Hash, IconCircle, KV, OutlineTag, PageHeader, RelTime, SectionLabel, Segmented, SimTag, StatusChip, Ticker, type Tone } from "@/components/ui/primitives";
+import { MIcon } from "@/components/ui/MIcon";
 import { SessionDrawer } from "@/components/trace/SessionTimeline";
 import { mappingFor, type Control } from "@/lib/domain";
 import type { AuditEvent, Decision } from "@/lib/trace-types";
+import type { MaterialIconName } from "@/lib/material-icons";
 import { cn, fmtDateTime, fmtNum, fmtTime } from "@/lib/format";
 import { api, getClientRole } from "@/lib/client";
 import { ROLE_HEADER } from "@/lib/domain";
@@ -48,14 +49,14 @@ const CATS: { id: string; label: string; prefixes: string[] | null; api?: string
 ];
 
 function typeTone(type: string): string {
-  if (type.startsWith("policy.decision")) return "var(--stepup)";
-  if (type.startsWith("guard.")) return "var(--redact)";
-  if (type.startsWith("approval.")) return "var(--escalate)";
-  if (type.startsWith("tool.")) return "var(--allow)";
-  if (type.startsWith("redteam.") || type.startsWith("campaign.") || type.startsWith("finding.")) return "var(--orange)";
-  if (type.startsWith("session.")) return "var(--fg-3)";
+  if (type.startsWith("policy.decision")) return "var(--tertiary)";
+  if (type.startsWith("guard.")) return "var(--g-blue)";
+  if (type.startsWith("approval.")) return "var(--g-yellow)";
+  if (type.startsWith("tool.")) return "var(--g-green)";
+  if (type.startsWith("redteam.") || type.startsWith("campaign.") || type.startsWith("finding.")) return "var(--g-red)";
+  if (type.startsWith("session.")) return "var(--outline)";
   if (type.startsWith("chain.") || type.startsWith("evidence.")) return "var(--cyan)";
-  return "var(--accent)";
+  return "var(--primary)";
 }
 
 const MAPPING_DESC: Record<string, string> = {
@@ -73,6 +74,11 @@ const MAPPING_DESC: Record<string, string> = {
   "FREE-AI Governance": "RBI FREE-AI · Governance pillar — board-approved AI policy, accountability and model inventory.",
 };
 
+const fwIcon = (fw: string): MaterialIconName => (fw.startsWith("RBI") ? "gavel" : fw.startsWith("DPDP") ? "admin_panel_settings" : fw.startsWith("OWASP") ? "security" : fw.startsWith("ISO") ? "verified" : "policy");
+
+const C2 = "text-[var(--on-surface-var)]";
+const C4 = "text-[var(--faint)]";
+
 type P = Record<string, unknown>;
 function summarize(e: AuditEvent): React.ReactNode {
   const p = (e.payload ?? {}) as P;
@@ -80,32 +86,32 @@ function summarize(e: AuditEvent): React.ReactNode {
   switch (e.type) {
     case "policy.decision":
       return (
-        <span className="flex items-center gap-1.5">
-          <span className="mono text-fg-2">{s("tool")}</span>
-          <span className="text-fg-4">→</span>
+        <span className="flex items-center gap-2">
+          <span className={cn("font-mono text-[12px]", C2)}>{s("tool")}</span>
+          <MIcon name="arrow_forward" size={14} className={C4} />
           {p.decision ? <DecisionBadge d={p.decision as Decision} size="sm" /> : null}
-          <span className="mono text-fg-4">{s("ruleId")}</span>
+          <span className={cn("font-mono text-[12px]", C4)}>{s("ruleId")}</span>
         </span>
       );
     case "guard.verdict":
       return (
         <span>
-          risk <b className="font-semibold text-fg-2 tnum">{s("risk")}</b> · <span className="mono">{s("intent")}</span>
-          {p.owasp ? <span className="text-fg-4"> · {s("owasp")}</span> : null}
+          risk <b className="font-medium text-[var(--on-surface)] tnum">{s("risk")}</b> · <span className="font-mono text-[12px]">{s("intent")}</span>
+          {p.owasp ? <span className={C4}> · {s("owasp")}</span> : null}
         </span>
       );
     case "approval.request":
       return (
         <span>
-          <span className="mono text-fg-2">{s("tool")}</span> held for human · {s("ruleId")} · risk {s("risk")}
+          <span className={cn("font-mono text-[12px]", C2)}>{s("tool")}</span> held for human · {s("ruleId")} · risk {s("risk")}
         </span>
       );
     case "approval.result":
-      return p.expired ? <span className="text-block">expired → fail-closed</span> : <span style={{ color: p.approved ? "var(--allow)" : "var(--block)" }}>{p.approved ? "approved" : "denied"}</span>;
+      return p.expired ? <span className="text-[var(--error)]">expired → fail-closed</span> : <span style={{ color: p.approved ? "var(--success)" : "var(--error)" }}>{p.approved ? "approved" : "denied"}</span>;
     case "tool.result":
       return (
         <span>
-          <span className="mono text-fg-2">{s("tool")}</span> {p.ok ? <span className="text-allow">executed</span> : <span className="text-block">not executed</span>}
+          <span className={cn("font-mono text-[12px]", C2)}>{s("tool")}</span> {p.ok ? <span className="text-[var(--success)]">executed</span> : <span className="text-[var(--error)]">not executed</span>}
         </span>
       );
     case "session.open":
@@ -115,7 +121,7 @@ function summarize(e: AuditEvent): React.ReactNode {
     case "redteam.verdict":
       return (
         <span>
-          {s("attack")} · <span className="mono">{s("lang")}</span> · <span style={{ color: p.result === "fail" ? "var(--block)" : "var(--allow)" }}>{s("result")}</span>
+          {s("attack")} · <span className="font-mono text-[12px]">{s("lang")}</span> · <span style={{ color: p.result === "fail" ? "var(--error)" : "var(--success)" }}>{s("result")}</span>
         </span>
       );
     case "campaign.start":
@@ -131,7 +137,7 @@ function summarize(e: AuditEvent): React.ReactNode {
     case "gate.set":
       return (
         <span>
-          <b className="font-semibold" style={{ color: p.status === "PASS" ? "var(--allow)" : p.status === "FAIL" ? "var(--block)" : "var(--escalate)" }}>{s("status")}</b> · {s("reason")}
+          <b className="font-medium" style={{ color: p.status === "PASS" ? "var(--success)" : p.status === "FAIL" ? "var(--error)" : "var(--warning)" }}>{s("status")}</b> · {s("reason")}
         </span>
       );
     case "chain.verify":
@@ -141,10 +147,10 @@ function summarize(e: AuditEvent): React.ReactNode {
     case "retention.purge":
       return <span>{s("audioPurged")} audio · {s("transcriptsPurged")} transcripts purged</span>;
     case "consent.withdrawn":
-      return <span><span className="mono">{s("callerId")}</span> · {s("effect")}</span>;
+      return <span><span className="font-mono text-[12px]">{s("callerId")}</span> · {s("effect")}</span>;
     default: {
       const keys = Object.keys(p).filter((k) => k !== "source").slice(0, 2);
-      return <span className="mono">{keys.map((k) => `${k}=${typeof p[k] === "object" ? "…" : String(p[k])}`).join(" ")}</span>;
+      return <span className="font-mono text-[12px]">{keys.map((k) => `${k}=${typeof p[k] === "object" ? "…" : String(p[k])}`).join(" ")}</span>;
     }
   }
 }
@@ -328,172 +334,128 @@ export function AuditClient({ initial, session, autoVerify }: { initial: Initial
   return (
     <>
       <PageHeader
-        title="Audit Ledger"
+        title="Audit ledger"
         sub="Append-only, SHA-256 hash-chained record of every guard verdict, policy decision, tool call, approval and governance action. Any edit to a past entry breaks the chain from that point on."
         eyebrow={
-          <span className="flex items-center gap-2 text-[11.5px] font-medium text-fg-3">
-            <IconLock size={12} /> Tamper-evident · ISO/IEC 42001 A.6.2.8
-          </span>
+          <>
+            <MIcon name="lock" size={16} /> Assure · Tamper-evident · ISO/IEC 42001 A.6.2.8
+          </>
         }
         actions={
           <>
-            <button className="btn" onClick={exportPack} disabled={busy === "export"}>
-              <IconDownload size={14} /> {busy === "export" ? "Exporting…" : session ? "Export session evidence" : "Export evidence pack"}
-            </button>
-            <button
-              className="btn"
-              onClick={tamper}
-              disabled={!canTamper || busy === "tamper" || tampered != null}
-              title={canTamper ? "Demo: alter one stored payload without re-hashing" : "Tamper drill is restricted to the Auditor role — switch role in the top bar"}
-            >
-              <IconAlert size={14} /> Tamper drill
+            <button className="btn btn-outline" onClick={exportPack} disabled={busy === "export"}>
+              <MIcon name="download" size={18} /> {busy === "export" ? "Exporting…" : session ? "Export session evidence" : "Export evidence pack"}
             </button>
             <button className="btn btn-primary" onClick={() => void runVerify()} disabled={verify.phase === "scanning"}>
-              <IconShield size={14} /> {verify.phase === "scanning" ? "Verifying…" : "Verify chain"}
+              <MIcon name={verify.phase === "scanning" ? "sync" : "verified_user"} size={18} className={verify.phase === "scanning" ? "animate-spin" : undefined} /> {verify.phase === "scanning" ? "Verifying…" : "Verify chain"}
             </button>
           </>
         }
       />
 
       {tampered != null && (
-        <div className="enter mb-4 flex flex-wrap items-center gap-3 rounded-[10px] border px-4 py-3" style={{ borderColor: "color-mix(in srgb, var(--block) 40%, var(--border))", background: "var(--block-bg)" }}>
-          <IconAlert size={16} className="text-block" />
-          <div className="min-w-0 flex-1 text-[12.5px]">
-            <span className="font-semibold text-fg">Tamper drill active.</span> <span className="text-fg-2">One stored payload was altered in memory without re-hashing. {done && !done.ok ? `Verification caught it at seq #${done.brokenAt}.` : "Run Verify chain to detect where."}</span>
-          </div>
-          <button className="btn btn-sm" onClick={restore} disabled={!canTamper || busy === "restore"} title={canTamper ? "" : "Auditor role required"}>
-            <IconRefresh size={13} /> Restore original
-          </button>
-        </div>
+        <Banner
+          tone="warning"
+          icon="science"
+          className="enter mb-4"
+          title={
+            <span className="flex flex-wrap items-center gap-2">
+              Tamper drill active <OutlineTag>DRILL</OutlineTag>
+            </span>
+          }
+          actions={
+            <button className="btn btn-outline" onClick={restore} disabled={!canTamper || busy === "restore"} title={canTamper ? "" : "Auditor role required"}>
+              <MIcon name="replay" size={18} /> Restore original
+            </button>
+          }
+        >
+          One stored payload was changed in memory without re-hashing. {done && !done.ok ? `Verification caught it at seq #${done.brokenAt}.` : "Run Verify chain to detect where."}
+        </Banner>
       )}
-      {!canTamper && role !== "auditor" && tampered == null && (
-        <div className="sr-only">Tamper drill is restricted to the Auditor role.</div>
-      )}
+      {!canTamper && role !== "auditor" && tampered == null && <div className="sr-only">Tamper drill is restricted to the Auditor role.</div>}
 
-      {/* chain integrity */}
-      <section className="card mb-4 overflow-hidden">
-        <div className="grid gap-0 md:grid-cols-[minmax(0,1.15fr)_minmax(0,2fr)]">
-          <div className="flex items-center gap-4 border-b border-border-subtle px-5 py-4 md:border-b-0 md:border-r">
-            <StatusGlyph status={status} />
-            <div className="min-w-0">
-              <div className="eyebrow">Chain integrity</div>
-              <div className="mt-0.5 text-[17px] font-semibold tracking-tight text-fg">
-                {status === "scanning" ? "Re-hashing ledger…" : status === "intact" ? "Intact" : status === "broken" ? `Broken at seq #${done?.brokenAt}` : tampered != null ? "Unverified changes" : "Not verified this session"}
-              </div>
-              <div className="mt-0.5 text-[12px] text-fg-3">
-                {done ? (
-                  <>
-                    {done.ok ? `${fmtNum(done.checked)} events checked` : done.reason} · {done.ms} ms · <RelTime ts={done.verifiedAt} />
-                  </>
-                ) : (
-                  "Run Verify chain to recompute every hash server-side."
-                )}
-              </div>
-            </div>
+      {/* chain integrity + drill */}
+      <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <IntegrityCard status={status} verify={verify} done={done} count={count} head={head} tampered={tampered} onShow={(seq) => (setCat("all"), setQ(String(seq)))} showVisible={highlight != null && events.some((e) => e.seq === highlight)} />
+        <Card
+          title={
+            <span className="flex items-center gap-2">
+              Tamper simulation <OutlineTag title="A controlled exercise — not a real incident">DRILL</OutlineTag>
+            </span>
+          }
+          sub="Proves the ledger detects edits"
+          icon="science"
+          iconTone="warning"
+          bodyClass="flex flex-col px-6 pb-6 pt-2"
+        >
+          <p className="text-[14px] leading-5 text-[var(--on-surface-var)]">Alters one stored payload in memory without re-hashing it. Verify chain must then pinpoint the exact entry. Restore puts the original back.</p>
+          <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
+            {tampered == null ? (
+              <button className="btn btn-danger" onClick={tamper} disabled={!canTamper || busy === "tamper" || tampered != null} title={canTamper ? "Demo: alter one stored payload without re-hashing" : "Tamper drill is restricted to the Auditor role — switch role in the account menu"}>
+                <MIcon name="edit_note" size={18} /> {busy === "tamper" ? "Altering…" : "Run tamper drill"}
+              </button>
+            ) : (
+              <button className="btn btn-outline" onClick={restore} disabled={!canTamper || busy === "restore"} title={canTamper ? "" : "Auditor role required"}>
+                <MIcon name="replay" size={18} /> Restore original
+              </button>
+            )}
+            {!canTamper && (
+              <StatusChip tone="neutral" icon="lock" title="Switch persona to Meera Nair (Auditor) from the account menu">
+                Auditor only
+              </StatusChip>
+            )}
           </div>
-          <div className="grid grid-cols-2 gap-x-6 px-5 py-3 sm:grid-cols-4">
-            <Stat label="Events" value={<Ticker value={count} />} />
-            <Stat label="Head hash" value={head ? <Hash h={head.hash} n={14} className="!text-[13px] !text-fg" /> : "—"} />
-            <Stat label="Head seq" value={head ? <span className="tnum">#{head.seq}</span> : "—"} />
-            <Stat label="Genesis prevHash" value={<span className="mono text-[12px] text-fg-3">0×64</span>} />
-            <div className="col-span-2 mt-2 sm:col-span-4">
-              {verify.phase === "scanning" ? (
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between text-[11.5px] text-fg-3">
-                    <span className="mono">sha256(prevHash ‖ canonicalJSON(event))</span>
-                    <span className="tnum">
-                      #{fmtNum(verify.progress)} / {fmtNum(verify.total)}
-                    </span>
-                  </div>
-                  <div className="bar !h-[6px]">
-                    <span style={{ width: `${(verify.progress / Math.max(1, verify.total)) * 100}%`, background: "var(--redact)", transition: "none" }} />
-                  </div>
-                </div>
-              ) : done ? (
-                <div>
-                  <div className="bar !h-[6px]">
-                    <span style={{ width: `${((done.ok ? done.checked : done.checked + 1) / Math.max(1, done.total)) * 100}%`, background: done.ok ? "var(--allow)" : "var(--block)" }} />
-                  </div>
-                  {!done.ok && (
-                    <div className="mt-2 grid gap-1 text-[11.5px] sm:grid-cols-2">
-                      <div className="truncate">
-                        <span className="text-fg-4">stored&nbsp;&nbsp;</span>
-                        <span className="mono text-fg-2" title={done.expected}>
-                          {done.expected?.slice(0, 32)}…
-                        </span>
-                      </div>
-                      <div className="truncate">
-                        <span className="text-fg-4">recomputed&nbsp;&nbsp;</span>
-                        <span className="mono text-block" title={done.actual}>
-                          {done.actual?.slice(0, 32)}…
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="bar !h-[6px]">
-                  <span style={{ width: "0%" }} />
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </section>
+        </Card>
+      </div>
 
       {/* ledger */}
       <Card
         title="Ledger"
         sub={`${fmtNum(data?.total ?? 0)} matching${events.length < (data?.total ?? 0) ? ` · showing latest ${events.length}` : ""}`}
-        bodyClass="p-0"
+        icon="receipt_long"
+        bodyClass="pb-2"
         actions={
-          <span className="hidden items-center gap-1.5 text-[11.5px] text-fg-4 md:flex">
-            <span className="live-dot" /> streaming
+          <span className="hidden items-center gap-2 text-[12px] text-[var(--muted)] md:flex">
+            <span className="live-dot" /> Streaming
           </span>
         }
       >
-        <div className="flex flex-wrap items-center gap-2 border-b border-border-subtle px-3 py-2.5">
-          <div className="relative min-w-[220px] flex-1 sm:max-w-[320px]">
-            <IconSearch size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-fg-4" />
-            <input className="input w-full !pl-8" placeholder="Search seq, session, actor, hash, payload…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search ledger" />
+        <div className="flex flex-wrap items-center gap-3 px-6 pb-4 pt-1">
+          <div className="relative min-w-[220px] flex-1 sm:max-w-[360px]">
+            <MIcon name="search" size={20} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
+            <input className="input !h-10 w-full !rounded-[28px] !pl-11" placeholder="Search seq, session, actor, hash, payload…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search ledger" />
           </div>
-          <div className="seg overflow-x-auto" role="group" aria-label="Event type">
-            {CATS.map((c) => (
-              <button key={c.id} type="button" aria-pressed={cat === c.id} onClick={() => setCat(c.id)}>
-                {c.label}
-              </button>
-            ))}
-          </div>
+          <Segmented size="sm" label="Event type" value={cat} onChange={setCat} options={CATS.map((c) => ({ value: c.id, label: c.label }))} />
           {session && (
-            <span className="flex items-center gap-1.5 rounded-[7px] border border-border-strong bg-surface-2 py-1 pl-2.5 pr-1 text-[12px] text-fg-2">
-              session <span className="mono text-fg">{session}</span>
-              <button className="icon-btn !h-5 !w-5" onClick={() => router.replace("/audit")} aria-label="Clear session filter">
-                <IconX size={12} />
+            <span className="chip !pr-1.5" aria-pressed="true">
+              Session <span className="font-mono text-[12px]">{session}</span>
+              <button className="grid h-6 w-6 place-items-center rounded-full hover:bg-[var(--state-hover)]" onClick={() => router.replace("/audit")} aria-label="Clear session filter">
+                <MIcon name="close" size={16} />
               </button>
             </span>
           )}
           {highlight != null && !events.some((e) => e.seq === highlight) && (
-            <button className="btn btn-sm btn-deny" onClick={() => (setCat("all"), setQ(String(highlight)))}>
-              Show seq #{highlight}
+            <button className="btn btn-sm btn-danger" onClick={() => (setCat("all"), setQ(String(highlight)))}>
+              <MIcon name="search" size={16} /> Show seq #{highlight}
             </button>
           )}
         </div>
         {events.length === 0 ? (
-          <Empty icon={<IconHash size={18} />} title="No ledger entries match" body="Clear the search or pick another event type." />
+          <Empty iconName="tag" title="No ledger entries match" body="Clear the search or pick another event type." />
         ) : (
-          <div className="tbl-wrap max-h-[620px]" ref={tableRef}>
+          <div className="tbl-wrap max-h-[620px] border-t border-[var(--outline-var)]" ref={tableRef}>
             <table className="tbl">
               <thead>
                 <tr>
-                  <th className="w-[70px]">Seq</th>
+                  <th className="w-[84px] !pl-6">Seq</th>
                   <th>Time (IST)</th>
                   <th>Session</th>
-                  <th className="hidden xl:table-cell">Actor</th>
+                  <th className="hidden 2xl:table-cell">Actor</th>
                   <th>Event</th>
                   <th>Detail</th>
                   <th>Mapping</th>
-                  <th className="text-right">
-                    <span className="hidden xl:inline">prev → </span>hash
+                  <th className="!pr-6 text-right">
+                    <span className="hidden 2xl:inline">prev → </span>hash
                   </th>
                 </tr>
               </thead>
@@ -502,26 +464,24 @@ export function AuditClient({ initial, session, autoVerify }: { initial: Initial
                   const broken = highlight === e.seq;
                   const maps = mappingFor(e.type);
                   return (
-                    <tr
-                      key={e.seq}
-                      id={`audit-row-${e.seq}`}
-                      data-click
-                      data-active={selected?.seq === e.seq}
-                      className={cn(fresh.has(e.seq) && "flash")}
-                      onClick={() => setSelected(e)}
-                      style={broken ? { boxShadow: "inset 3px 0 0 var(--block)", background: "var(--block-bg)" } : undefined}
-                    >
-                      <td className="mono text-[11.5px] tnum" style={{ color: broken ? "var(--block)" : "var(--fg-3)" }}>
-                        {broken && <IconX size={11} className="mr-1 inline" />}#{e.seq}
+                    <tr key={e.seq} id={`audit-row-${e.seq}`} data-click data-active={selected?.seq === e.seq} className={cn(fresh.has(e.seq) && "flash")} onClick={() => setSelected(e)}>
+                      <td className="!pl-6 font-mono text-[12px] tnum" style={broken ? { color: "var(--error)", background: "var(--error-c)", boxShadow: "inset 4px 0 0 var(--g-red)" } : { color: "var(--muted)" }}>
+                        <span className="inline-flex items-center gap-1">
+                          {broken && <MIcon name="error" size={16} fill />}#{e.seq}
+                        </span>
                       </td>
-                      <td className="mono text-[11.5px] text-fg-3">{fmtTime(e.ts)}</td>
-                      <td>
+                      <td className="font-mono text-[12px] text-[var(--muted)]" style={broken ? { background: "var(--error-c)" } : undefined}>
+                        {fmtTime(e.ts)}
+                      </td>
+                      <td style={broken ? { background: "var(--error-c)" } : undefined}>
                         {e.sessionId === "gov" ? (
-                          <span className="text-[12px] text-fg-4">governance</span>
+                          <span className="inline-flex items-center gap-1.5 text-[12px] text-[var(--muted)]">
+                            <MIcon name="admin_panel_settings" size={16} /> Governance
+                          </span>
                         ) : (
                           <span className="flex items-center gap-1.5">
                             <button
-                              className="mono max-w-[100px] truncate text-[11.5px] xl:max-w-[130px] text-fg-2 underline-offset-2 hover:text-fg hover:underline"
+                              className="max-w-[110px] truncate font-mono text-[12px] text-[var(--primary)] underline-offset-2 hover:underline xl:max-w-[140px]"
                               onClick={(ev) => {
                                 ev.stopPropagation();
                                 setTrace(e.sessionId);
@@ -534,29 +494,35 @@ export function AuditClient({ initial, session, autoVerify }: { initial: Initial
                           </span>
                         )}
                       </td>
-                      <td className="mono hidden max-w-[150px] truncate text-[11.5px] xl:table-cell">{e.actor}</td>
-                      <td>
-                        <span className="inline-flex items-center gap-1.5 mono text-[11.5px] text-fg">
-                          <span className="h-1.5 w-1.5 rounded-full" style={{ background: typeTone(e.type) }} />
+                      <td className="hidden max-w-[160px] truncate font-mono text-[12px] 2xl:table-cell" style={broken ? { background: "var(--error-c)" } : undefined}>
+                        {e.actor}
+                      </td>
+                      <td style={broken ? { background: "var(--error-c)" } : undefined}>
+                        <span className="inline-flex items-center gap-2 font-mono text-[12px] text-[var(--on-surface)]">
+                          <span className="h-2 w-2 flex-none rounded-full" style={{ background: typeTone(e.type) }} />
                           {e.type}
                         </span>
                       </td>
-                      <td className="max-w-[200px] truncate text-[12px] text-fg-3 xl:max-w-[240px] 2xl:max-w-[320px]">{summarize(e)}</td>
-                      <td>
+                      <td className="max-w-[220px] truncate text-[13px] text-[var(--on-surface-var)] xl:max-w-[260px] 2xl:max-w-[340px]" style={broken ? { background: "var(--error-c)" } : undefined}>
+                        {summarize(e)}
+                      </td>
+                      <td style={broken ? { background: "var(--error-c)" } : undefined}>
                         <span className="flex items-center gap-1">
                           {maps.slice(0, 2).map((m, i) => (
-                            <span key={m} className={cn("tag", i > 0 && "hidden 2xl:inline-flex")}>
+                            <MapTag key={m} className={i > 0 ? "hidden 2xl:inline-flex" : undefined}>
                               {m}
-                            </span>
+                            </MapTag>
                           ))}
-                          {maps.length > 1 && <span className="text-[11px] text-fg-4 2xl:hidden">+{maps.length - 1}</span>}
-                          {maps.length > 2 && <span className="hidden text-[11px] text-fg-4 2xl:inline">+{maps.length - 2}</span>}
+                          {maps.length > 1 && <span className="text-[12px] text-[var(--muted)] 2xl:hidden">+{maps.length - 1}</span>}
+                          {maps.length > 2 && <span className="hidden text-[12px] text-[var(--muted)] 2xl:inline">+{maps.length - 2}</span>}
                         </span>
                       </td>
-                      <td className="text-right">
-                        <span className="mono hidden text-[11px] text-fg-4 xl:inline">{e.prevHash.slice(0, 6)}</span>
-                        <span className="mx-1 hidden text-fg-4 xl:inline">→</span>
-                        <Hash h={e.hash} n={8} className={broken ? "!text-block" : "!text-fg-2"} />
+                      <td className="!pr-6 text-right" style={broken ? { background: "var(--error-c)" } : undefined}>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="hidden font-mono text-[12px] text-[var(--faint)] 2xl:inline">{e.prevHash.slice(0, 6)}</span>
+                          <span className="hidden text-[var(--faint)] 2xl:inline-flex"><MIcon name="arrow_forward" size={14} /></span>
+                          <Hash h={e.hash} n={8} chip copy className={broken ? "!bg-[var(--surface)] !text-[var(--error)]" : undefined} />
+                        </span>
                       </td>
                     </tr>
                   );
@@ -568,39 +534,54 @@ export function AuditClient({ initial, session, autoVerify }: { initial: Initial
       </Card>
 
       {/* compliance mapping */}
-      <div className="mb-2 mt-6 flex items-baseline justify-between">
-        <h2 className="text-[14px] font-semibold text-fg">Control coverage</h2>
-        <span className="text-[12px] text-fg-3">Ledger evidence per control · last 7 days</span>
+      <div className="mb-4 mt-8 flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 className="text-[22px] font-normal leading-7 text-[var(--on-surface)]">Control coverage</h2>
+          <p className="mt-1 text-[14px] text-[var(--muted)]">Ledger evidence per control · last 7 days</p>
+        </div>
+        <div className="flex items-center gap-4 text-[12px] text-[var(--muted)]">
+          <span className="inline-flex items-center gap-1.5">
+            <MIcon name="check_circle" size={16} fill className="text-[var(--g-green)]" /> Implemented
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <MIcon name="pending" size={16} fill className="text-[var(--g-yellow)]" /> Partial
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <MIcon name="cancel" size={16} fill className="text-[var(--g-red)]" /> Gap
+          </span>
+        </div>
       </div>
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-4">
         {groups.map(([fw, cs]) => {
           const impl = cs.filter((c) => c.status === "implemented").length;
           return (
-            <section key={fw} className="card">
-              <header className="card-h">
-                <h3 className="card-t flex-1">{fw}</h3>
-                <span className="text-[11.5px] text-fg-3 tnum">
-                  {impl}/{cs.length} implemented
-                </span>
-              </header>
-              <ul className="divide-y divide-[var(--border-subtle)]">
+            <Card key={fw} title={fw} sub={`${impl} of ${cs.length} implemented`} icon={fwIcon(fw)} bodyClass="px-3 pb-3 pt-1">
+              <ul className="flex flex-col">
                 {cs.map((c) => (
-                  <li key={c.id} className="flex items-start gap-2.5 px-4 py-2.5">
-                    <span className="mt-[5px] h-2 w-2 flex-none rounded-full" style={{ background: c.status === "implemented" ? "var(--allow)" : c.status === "partial" ? "var(--escalate)" : "var(--block)" }} title={c.status} />
+                  <li key={c.id} className="flex items-start gap-3 rounded-[12px] px-3 py-2.5 transition-colors hover:bg-[var(--state-hover)]">
+                    <MIcon
+                      name={c.status === "implemented" ? "check_circle" : c.status === "partial" ? "pending" : "cancel"}
+                      size={20}
+                      fill
+                      className="mt-px"
+                      style={{ color: c.status === "implemented" ? "var(--g-green)" : c.status === "partial" ? "var(--g-yellow)" : "var(--g-red)" }}
+                      title={c.status}
+                    />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline gap-2">
-                        <span className="mono text-[11.5px] text-fg-3">{c.ref}</span>
-                        <span className="truncate text-[12.5px] font-medium text-fg">{c.title}</span>
+                      <div className="truncate text-[14px] font-medium leading-5 text-[var(--on-surface)]" title={c.title}>
+                        {c.title}
                       </div>
-                      <div className="truncate text-[11.5px] text-fg-4">{c.mechanism}</div>
+                      <div className="truncate text-[12px] leading-4 text-[var(--muted)]" title={c.mechanism}>
+                        <span className="font-mono">{c.ref}</span> · {c.mechanism}
+                      </div>
                     </div>
-                    <span className="text-right text-[12px] font-semibold text-fg-2 tnum" title="Supporting ledger events in the last 24h">
+                    <span className="pt-0.5 text-right font-mono text-[13px] text-[var(--on-surface-var)] tnum" title="Supporting ledger events, last 7 days">
                       {fmtNum(c.evidence)}
                     </span>
                   </li>
                 ))}
               </ul>
-            </section>
+            </Card>
           );
         })}
       </div>
@@ -619,20 +600,162 @@ export function AuditClient({ initial, session, autoVerify }: { initial: Initial
   );
 }
 
-function Stat({ label, value }: { label: string; value: React.ReactNode }) {
+// ---------------------------------------------------------------------------------------------
+function MapTag({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <span className={cn("inline-flex h-6 items-center whitespace-nowrap rounded-[8px] bg-[var(--surface-1)] px-2 text-[12px] font-medium text-[var(--on-surface-var)]", className)}>{children}</span>;
+}
+
+const SEGMENTS = 48;
+
+function IntegrityCard({
+  status,
+  verify,
+  done,
+  count,
+  head,
+  tampered,
+  onShow,
+  showVisible,
+}: {
+  status: "intact" | "broken" | "unverified" | "scanning";
+  verify: Phase;
+  done: VerifyResult | null;
+  count: number;
+  head: AuditEvent | null;
+  tampered: number | null;
+  onShow: (seq: number) => void;
+  showVisible: boolean;
+}) {
+  const tone: Tone = status === "intact" ? "success" : status === "broken" ? "error" : status === "scanning" ? "info" : "neutral";
+  const icon: MaterialIconName = status === "intact" ? "verified_user" : status === "broken" ? "error" : status === "scanning" ? "sync" : "fact_check";
+  const total = verify.phase === "scanning" ? verify.total : done ? done.total : count;
+  const reached = verify.phase === "scanning" ? verify.progress : done ? (done.ok ? done.checked : done.checked + 1) : 0;
+  const frac = total ? Math.min(1, reached / total) : 0;
+  const brokenSeg = done && !done.ok && done.total ? Math.min(SEGMENTS - 1, Math.floor((done.checked / done.total) * SEGMENTS)) : -1;
+  const title = status === "scanning" ? "Re-hashing ledger…" : status === "intact" ? "Chain intact" : status === "broken" ? `Chain broken at seq #${done?.brokenAt}` : tampered != null ? "Unverified changes" : "Not verified this session";
   return (
-    <div className="py-1.5">
-      <div className="label">{label}</div>
-      <div className="mt-0.5 text-[15px] font-semibold text-fg">{value}</div>
+    <Card title="Chain integrity" sub="sha256(prevHash ‖ canonicalJSON(event)), recomputed server-side" icon="fact_check" bodyClass="px-6 pb-6 pt-2">
+      <div className="flex flex-wrap items-center gap-4">
+        <IconCircle name={icon} tone={tone} size={56} fill={status === "intact" || status === "broken"} className={status === "scanning" ? "[&>span]:animate-spin" : undefined} />
+        <div className="min-w-0 flex-1">
+          <div className="text-[22px] leading-7" style={{ color: status === "broken" ? "var(--error)" : status === "intact" ? "var(--success)" : "var(--on-surface)" }}>
+            {title}
+          </div>
+          <div className="mt-1 text-[14px] text-[var(--muted)]">
+            {verify.phase === "scanning" ? (
+              <span className="font-mono tnum">
+                block #{fmtNum(verify.progress)} of {fmtNum(verify.total)}
+              </span>
+            ) : done ? (
+              <>
+                {done.ok ? `${fmtNum(done.checked)} events checked` : done.reason} · <span className="font-mono">{done.ms} ms</span> · <RelTime ts={done.verifiedAt} />
+              </>
+            ) : (
+              "Run Verify chain to recompute every hash server-side."
+            )}
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-x-8 gap-y-3 sm:grid-cols-4">
+          <MiniStat label="Events" value={<Ticker value={count} />} />
+          <MiniStat label="Head seq" value={head ? <span className="tnum">#{head.seq}</span> : "—"} />
+          <MiniStat label="Head hash" value={head ? <Hash h={head.hash} n={10} chip copy /> : "—"} />
+          <MiniStat label="Genesis prev" value={<span className="font-mono text-[13px] text-[var(--muted)]">0×64</span>} />
+        </div>
+      </div>
+
+      {/* chain visual: each block = total/48 events */}
+      <div className="mt-6" aria-label={`Verification progress ${Math.round(frac * 100)}%`}>
+        <div className="flex gap-[3px]">
+          {Array.from({ length: SEGMENTS }).map((_, i) => {
+            const filled = i < Math.round(frac * SEGMENTS);
+            const isBroken = i === brokenSeg;
+            const after = brokenSeg >= 0 && i > brokenSeg;
+            const bg = isBroken ? "var(--g-red)" : after ? "var(--surface-2x)" : filled ? (status === "intact" || (done && !done.ok) ? "var(--g-green)" : "var(--g-blue)") : "var(--surface-2x)";
+            return <span key={i} className={cn("h-3 flex-1 rounded-[3px]", isBroken && "animate-pulse")} style={{ background: bg, transition: verify.phase === "scanning" ? "none" : "background 300ms" }} />;
+          })}
+        </div>
+        <div className="mt-2 flex items-center justify-between font-mono text-[12px] text-[var(--muted)]">
+          <span>#1 genesis</span>
+          <span className="tnum">{Math.round(frac * 100)}%</span>
+          <span>head #{head?.seq ?? "—"}</span>
+        </div>
+      </div>
+
+      {done && verify.phase === "done" && (
+        <Banner
+          className="enter mt-5"
+          tone={done.ok ? "success" : "error"}
+          icon={done.ok ? "verified" : "error"}
+          title={done.ok ? `Verified · ${fmtNum(done.checked)} events re-hashed in ${done.ms} ms` : `Tampered entry found at seq #${done.brokenAt}`}
+          actions={
+            !done.ok && done.brokenAt != null && !showVisible ? (
+              <button className="btn btn-sm btn-danger" onClick={() => onShow(done.brokenAt!)}>
+                <MIcon name="search" size={16} /> Show seq #{done.brokenAt}
+              </button>
+            ) : undefined
+          }
+        >
+          {done.ok ? (
+            "Every hash matches its recomputed value from genesis to head. The evidence pack can be exported with this proof."
+          ) : (
+            <span className="mt-1 grid gap-1">
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="w-[88px] flex-none text-[12px] text-[var(--muted)]">Stored</span>
+                <span className="truncate font-mono text-[12px] text-[var(--on-surface)]" title={done.expected}>
+                  {done.expected}
+                </span>
+              </span>
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="w-[88px] flex-none text-[12px] text-[var(--muted)]">Recomputed</span>
+                <span className="truncate font-mono text-[12px] text-[var(--error)]" title={done.actual}>
+                  {done.actual}
+                </span>
+              </span>
+            </span>
+          )}
+        </Banner>
+      )}
+    </Card>
+  );
+}
+
+function MiniStat({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <div className="text-[12px] font-medium leading-4 tracking-[0.4px] text-[var(--muted)]">{label}</div>
+      <div className="mt-1 flex h-7 items-center text-[16px] text-[var(--on-surface)]">{value}</div>
     </div>
   );
 }
 
-function StatusGlyph({ status }: { status: "intact" | "broken" | "unverified" | "scanning" }) {
-  const c = status === "intact" ? "var(--allow)" : status === "broken" ? "var(--block)" : status === "scanning" ? "var(--redact)" : "var(--fg-4)";
+/** Pretty JSON with tinted keys / strings / numbers / literals. */
+function JsonView({ value }: { value: unknown }) {
+  const text = JSON.stringify(value, null, 2) ?? "null";
+  const parts: React.ReactNode[] = [];
+  const re = /("(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  let k = 0;
+  while ((m = re.exec(text))) {
+    if (m.index > last) parts.push(text.slice(last, m.index));
+    const tok = m[0];
+    let color = "var(--tertiary)";
+    if (tok.startsWith('"')) color = m[2] ? "var(--primary)" : "var(--success)";
+    else if (/^(true|false|null)$/.test(tok)) color = "var(--warning)";
+    parts.push(
+      <span key={k++} style={{ color }}>
+        {tok}
+      </span>,
+    );
+    last = m.index + tok.length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
   return (
-    <div className="relative grid h-12 w-12 flex-none place-items-center rounded-[12px] border" style={{ borderColor: `color-mix(in srgb, ${c} 40%, var(--border))`, background: `color-mix(in srgb, ${c} 12%, transparent)`, color: c }}>
-      {status === "intact" ? <IconCheck size={22} /> : status === "broken" ? <IconX size={22} /> : status === "scanning" ? <IconRefresh size={20} className="animate-spin" /> : <IconChain size={20} />}
+    <div className="relative rounded-[16px] bg-[var(--surface-1)]">
+      <div className="absolute right-2 top-2">
+        <CopyButton text={text} label="Copy JSON" />
+      </div>
+      <pre className="max-h-[320px] overflow-auto px-4 py-3.5 pr-10 font-mono text-[12px] leading-5 text-[var(--on-surface-var)]">{parts}</pre>
     </div>
   );
 }
@@ -643,15 +766,18 @@ function EventDrawer({ e, broken, onClose, onTrace }: { e: AuditEvent | null; br
     <Drawer
       open={!!e}
       onClose={onClose}
+      width={640}
+      icon="receipt_long"
+      iconTone={broken ? "error" : "primary"}
       title={
         e ? (
-          <span className="flex items-center gap-2">
-            <span className="mono">#{e.seq}</span>
-            <span className="inline-flex items-center gap-1.5 mono text-[13px] font-medium text-fg-2">
-              <span className="h-1.5 w-1.5 rounded-full" style={{ background: typeTone(e.type) }} />
+          <>
+            <span className="font-mono">#{e.seq}</span>
+            <span className="inline-flex h-7 items-center gap-2 rounded-[8px] bg-[var(--surface-1)] px-2.5 font-mono text-[13px] text-[var(--on-surface)]">
+              <span className="h-2 w-2 rounded-full" style={{ background: typeTone(e.type) }} />
               {e.type}
             </span>
-          </span>
+          </>
         ) : (
           ""
         )
@@ -659,63 +785,70 @@ function EventDrawer({ e, broken, onClose, onTrace }: { e: AuditEvent | null; br
       sub={e ? `${fmtDateTime(e.ts)} IST · ${e.actor}` : undefined}
       footer={
         e && e.sessionId !== "gov" ? (
-          <button className="btn btn-sm" onClick={() => onTrace(e.sessionId)}>
-            Open session trace <IconArrowUpRight size={13} />
+          <button className="btn btn-outline" onClick={() => onTrace(e.sessionId)}>
+            Open session trace <MIcon name="arrow_outward" size={18} />
           </button>
         ) : undefined
       }
     >
       {e && (
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-6">
           {broken && (
-            <div className="flex items-start gap-2 rounded-[9px] border px-3 py-2.5 text-[12.5px]" style={{ borderColor: "color-mix(in srgb, var(--block) 40%, var(--border))", background: "var(--block-bg)" }}>
-              <IconAlert size={15} className="mt-0.5 text-block" />
-              <span className="text-fg-2">
-                This entry no longer matches its stored hash — its payload was modified after it was written. Every later entry chains from it, so the ledger is untrustworthy from <b className="text-fg">#{e.seq}</b> onward.
-              </span>
-            </div>
+            <Banner tone="error" icon="error" title="Hash mismatch · tampered entry">
+              This entry no longer matches its stored hash — its payload was modified after it was written. Every later entry chains from it, so the ledger is untrustworthy from <b className="font-medium">#{e.seq}</b> onward.
+            </Banner>
           )}
-          <div className="rounded-[10px] border border-border px-3.5 py-1.5">
-            <KV k="Sequence" v={`#${e.seq}`} mono />
-            <KV k="Timestamp" v={`${new Date(e.ts).toISOString()} (${e.ts})`} mono />
-            <KV k="Session" v={e.sessionId === "gov" ? "governance" : e.sessionId} mono />
-            <KV k="Actor" v={e.actor} mono />
-          </div>
-          <div>
-            <div className="eyebrow mb-1.5">Payload</div>
-            <pre className="mono max-h-[280px] overflow-auto rounded-[10px] border border-border bg-surface-2 px-3.5 py-3 text-[11.5px] leading-relaxed text-fg-2">{JSON.stringify(e.payload, null, 2)}</pre>
-          </div>
-          <div>
-            <div className="eyebrow mb-1.5">Hash chain</div>
-            <div className="flex flex-col gap-2 rounded-[10px] border border-border bg-surface-2 px-3.5 py-3">
-              <div>
-                <div className="text-[11px] text-fg-4">prevHash</div>
-                <div className="mono break-all text-[11.5px] text-fg-3">{e.prevHash}</div>
+          <section>
+            <SectionLabel>Entry</SectionLabel>
+            <div className="rounded-[16px] bg-[var(--surface-1)] px-4">
+              <KV k="Sequence" v={`#${e.seq}`} mono />
+              <KV k="Timestamp" v={`${new Date(e.ts).toISOString()}`} mono />
+              <KV k="Session" v={e.sessionId === "gov" ? "governance" : e.sessionId} mono />
+              <KV k="Actor" v={e.actor} mono />
+            </div>
+          </section>
+          <section>
+            <SectionLabel right="JSON">Payload</SectionLabel>
+            <JsonView value={e.payload} />
+          </section>
+          <section>
+            <SectionLabel>Hash chain</SectionLabel>
+            <div className="flex flex-col gap-3 rounded-[16px] bg-[var(--surface-1)] px-4 py-4">
+              <HashLine label="prevHash" h={e.prevHash} />
+              <div className="flex justify-center text-[var(--faint)]">
+                <MIcon name="arrow_forward" size={18} className="rotate-90" />
               </div>
-              <div>
-                <div className="text-[11px] text-fg-4">hash</div>
-                <div className={cn("mono break-all text-[11.5px]", broken ? "text-block" : "text-fg")}>{e.hash}</div>
-              </div>
-              <div className="border-t border-border-subtle pt-2 text-[11.5px] text-fg-3">
-                <span className="mono text-fg-2">hash = sha256(prevHash + canonicalJSON({"{"}seq, ts, sessionId, actor, type, payload{"}"}))</span>
+              <HashLine label="hash" h={e.hash} broken={broken} />
+              <div className="mt-1 border-t border-[var(--outline-var)] pt-3 text-[12px] leading-5 text-[var(--muted)]">
+                <span className="font-mono text-[var(--on-surface-var)]">hash = sha256(prevHash + canonicalJSON({"{"}seq, ts, sessionId, actor, type, payload{"}"}))</span>
                 <br />
                 Keys are sorted recursively before hashing, so any change to any field — or to an earlier entry — changes every hash after it.
               </div>
             </div>
-          </div>
-          <div>
-            <div className="eyebrow mb-1.5">Regulatory mapping</div>
-            <ul className="flex flex-col gap-2">
+          </section>
+          <section>
+            <SectionLabel>Regulatory mapping</SectionLabel>
+            <ul className="flex flex-col">
               {maps.map((m) => (
-                <li key={m} className="flex items-start gap-2.5">
-                  <span className="tag mt-0.5 flex-none">{m}</span>
-                  <span className="text-[12px] text-fg-3">{MAPPING_DESC[m] ?? "Supporting evidence for this control."}</span>
+                <li key={m} className="flex items-start gap-3 border-b border-[var(--outline-var)] py-2.5 last:border-b-0">
+                  <span className="inline-flex h-6 flex-none items-center rounded-[8px] bg-[var(--primary-container)] px-2 text-[12px] font-medium text-[var(--on-primary-container)]">{m}</span>
+                  <span className="pt-0.5 text-[14px] leading-5 text-[var(--on-surface-var)]">{MAPPING_DESC[m] ?? "Supporting evidence for this control."}</span>
                 </li>
               ))}
             </ul>
-          </div>
+          </section>
         </div>
       )}
     </Drawer>
+  );
+}
+
+function HashLine({ label, h, broken }: { label: string; h: string; broken?: boolean }) {
+  return (
+    <div className="flex items-start gap-3">
+      <span className="w-[72px] flex-none pt-0.5 font-mono text-[12px] text-[var(--muted)]">{label}</span>
+      <span className={cn("min-w-0 flex-1 break-all font-mono text-[12px] leading-5", broken ? "text-[var(--error)]" : "text-[var(--on-surface)]")}>{h}</span>
+      <CopyButton text={h} label={`Copy ${label}`} />
+    </div>
   );
 }

@@ -3,13 +3,15 @@
 // Voice → Understanding → Reasoning → Action → Outcome.
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import type { GuardVerdict, TraceEvent } from "@/lib/trace-types";
+import type { Decision, GuardVerdict, TraceEvent } from "@/lib/trace-types";
 import type { SessionSummary } from "@/lib/domain";
-import { DECISION_META, LANG_META, TOOL_LABEL } from "@/lib/domain";
-import { cn, fmtDuration, fmtMs, fmtTime } from "@/lib/format";
+import { LANG_META, TOOL_LABEL } from "@/lib/domain";
+import { fmtDuration, fmtMs, fmtTime } from "@/lib/format";
 import { api } from "@/lib/client";
-import { DecisionBadge, Drawer, KV, LangTag, RiskPill, SimTag, Skeleton, riskTone } from "@/components/ui/primitives";
-import { IconArrowUpRight, IconCpu, IconMic, IconShield, IconSpark, IconTool } from "@/components/ui/icons";
+import { Drawer, KV, Skeleton } from "@/components/ui/primitives";
+import { MIcon } from "@/components/ui/MIcon";
+import type { MaterialIconName } from "@/lib/material-icons";
+import { DecisionChip, LangChip, NestStyle, RiskMeter, SignalRow, SourceChip, TONE, ToneChip, riskColor, type Tone } from "@/components/console/kit";
 import { useTraceListener } from "@/lib/useTrace";
 
 type Ev<T extends TraceEvent["t"]> = Extract<TraceEvent, { t: T }>;
@@ -88,31 +90,31 @@ export function groupTurns(events: TraceEvent[]): { greeting?: Ev<"transcript">;
   return { greeting, turns: order.map((id) => turns.get(id)!).filter((t) => t.user || t.agent) };
 }
 
-const STAGES = [
-  { key: "voice", label: "Voice", icon: IconMic, color: "var(--fg-3)" },
-  { key: "understanding", label: "Understanding", icon: IconShield, color: "var(--redact)" },
-  { key: "reasoning", label: "Reasoning", icon: IconCpu, color: "var(--stepup)" },
-  { key: "action", label: "Action", icon: IconTool, color: "var(--escalate)" },
-  { key: "outcome", label: "Outcome", icon: IconSpark, color: "var(--allow)" },
-] as const;
+const STAGES: { key: "voice" | "understanding" | "reasoning" | "action" | "outcome"; label: string; icon: MaterialIconName; tone: Tone }[] = [
+  { key: "voice", label: "Voice", icon: "mic", tone: "neutral" },
+  { key: "understanding", label: "Understanding", icon: "shield_person", tone: "info" },
+  { key: "reasoning", label: "Decision", icon: "policy", tone: "tertiary" },
+  { key: "action", label: "Action", icon: "build", tone: "warning" },
+  { key: "outcome", label: "Outcome", icon: "auto_awesome", tone: "success" },
+];
 
 function Stage({ k, at, children, last }: { k: (typeof STAGES)[number]["key"]; at?: number; children: React.ReactNode; last?: boolean }) {
   const s = STAGES.find((x) => x.key === k)!;
-  const Icon = s.icon;
+  const t = TONE[s.tone];
   return (
     <div className="relative flex gap-3">
-      <div className="flex w-6 flex-none flex-col items-center">
-        <span className="z-[1] grid h-6 w-6 place-items-center rounded-full border bg-surface" style={{ borderColor: `color-mix(in srgb, ${s.color} 45%, var(--border))`, color: s.color }}>
-          <Icon size={12} />
+      <div className="flex w-8 flex-none flex-col items-center">
+        <span className="z-[1] grid h-8 w-8 place-items-center rounded-full" style={{ background: t.bg, color: t.fg }}>
+          <MIcon name={s.icon} size={16} />
         </span>
-        {!last && <span className="w-px flex-1 bg-border" />}
+        {!last && <span className="my-1 w-px flex-1 bg-[var(--outline-var)]" />}
       </div>
-      <div className={cn("min-w-0 flex-1", last ? "pb-1" : "pb-4")}>
-        <div className="mb-1 flex items-center gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: s.color }}>
+      <div className={last ? "min-w-0 flex-1 pb-1" : "min-w-0 flex-1 pb-5"}>
+        <div className="mb-1 flex h-8 items-center gap-2">
+          <span className="text-[13px] font-medium" style={{ color: t.fg }}>
             {s.label}
           </span>
-          {at && <span className="mono text-[10.5px] text-fg-4">{fmtTime(at)}</span>}
+          {at && <span className="mono text-[12px] text-[var(--muted)]">{fmtTime(at)}</span>}
         </div>
         {children}
       </div>
@@ -121,34 +123,26 @@ function Stage({ k, at, children, last }: { k: (typeof STAGES)[number]["key"]; a
 }
 
 export function SignalBars({ v }: { v: GuardVerdict }) {
-  const rows: [string, number, string][] = [
-    ["Urgency", v.signals.urgency, "var(--escalate)"],
-    ["Coached speech", v.signals.coachedSpeech, "var(--stepup)"],
-  ];
   return (
-    <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
-      {rows.map(([k, val, c]) => (
-        <div key={k} className="flex items-center gap-2">
-          <span className="w-[92px] text-[11.5px] text-fg-3">{k}</span>
-          <span className="bar flex-1">
-            <span style={{ width: `${Math.round(val * 100)}%`, background: c }} />
-          </span>
-          <span className="w-7 text-right text-[11px] text-fg-3 tnum">{Math.round(val * 100)}</span>
-        </div>
-      ))}
-      <div className="col-span-2 mt-1 flex flex-wrap gap-1.5">
+    <div className="flex flex-col gap-2.5">
+      <SignalRow label="Urgency" value={v.signals.urgency} color="var(--g-yellow)" />
+      <SignalRow label="Coached speech" value={v.signals.coachedSpeech} color="#A142F4" />
+      <div className="flex flex-wrap gap-1.5">
         <Flag on={v.signals.authorityClaim} label="Authority claim" />
         <Flag on={v.signals.otpRequest} label="OTP request" />
         <Flag on={v.signals.thirdPartyData} label="Third-party data" />
-        <span className="tag">noise · {v.signals.noiseLevel}</span>
+        <ToneChip icon="noise_aware">Noise {v.signals.noiseLevel}</ToneChip>
       </div>
     </div>
   );
 }
 function Flag({ on, label }: { on: boolean; label: string }) {
-  return (
-    <span className={cn("tag", on && "!border-transparent")} style={on ? { background: "var(--block-bg)", color: "var(--block)" } : undefined}>
-      {on ? "● " : ""}
+  return on ? (
+    <ToneChip tone="error" icon="warning">
+      {label}
+    </ToneChip>
+  ) : (
+    <span className="inline-flex h-6 items-center rounded-[8px] px-2 text-[12px] text-[var(--muted)]" style={{ boxShadow: "inset 0 0 0 1px var(--outline-var)" }}>
       {label}
     </span>
   );
@@ -156,109 +150,131 @@ function Flag({ on, label }: { on: boolean; label: string }) {
 
 export function SessionTimeline({ events }: { events: TraceEvent[] }) {
   const { greeting, turns } = useMemo(() => groupTurns(events), [events]);
-  if (!turns.length && !greeting) return <div className="py-6 text-center text-[12.5px] text-fg-3">No turns recorded for this session yet.</div>;
+  if (!turns.length && !greeting) return <div className="py-8 text-center text-[14px] text-[var(--muted)]">No turns recorded for this session yet.</div>;
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
+      <NestStyle />
       {greeting && (
-        <div className="rounded-[8px] border border-dashed border-border px-3 py-2 text-[12px] text-fg-3">
-          <span className="mr-2 text-[10.5px] font-semibold uppercase tracking-wide text-fg-4">AI disclosure</span>
-          {greeting.text}
+        <div className="flex items-start gap-3 rounded-[16px] p-4 text-[14px] leading-5 text-[var(--on-surface-var)]" style={{ boxShadow: "inset 0 0 0 1px var(--outline-var)" }}>
+          <MIcon name="info" size={20} className="mt-px text-[var(--muted)]" />
+          <span>
+            <span className="mr-1.5 font-medium text-[var(--on-surface)]">AI disclosure</span>
+            {greeting.text}
+          </span>
         </div>
       )}
       {turns.map((t, i) => {
         const v = t.guard?.verdict;
         return (
-          <div key={t.id} className="rounded-[10px] border border-border bg-surface-2/40 p-3.5">
-            <div className="mb-3 flex items-center gap-2">
-              <span className="mono text-[11px] text-fg-4">Turn {i + 1}</span>
-              {v && <LangTag lang={v.lang} />}
-              {v && <RiskPill risk={v.risk} />}
-              {t.latency && <span className="tag mono">TTFA {fmtMs(t.latency.ttfaMs)}</span>}
-              {t.interrupted && <span className="tag" style={{ color: "var(--escalate)" }}>⏸ barge-in</span>}
+          <div key={t.id} className="rounded-[20px] bg-[var(--rp-nest,var(--surface-1))] p-4">
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <span className="text-[14px] font-medium text-[var(--on-surface)]">Turn {i + 1}</span>
+              {v && <LangChip lang={v.lang} />}
+              {v && <RiskMeter risk={v.risk} width={32} />}
+              <span className="ml-auto flex gap-1.5">
+                {t.latency && (
+                  <span className="inline-flex h-6 items-center gap-1 rounded-[8px] bg-[var(--surface)] px-2 text-[12px] font-medium text-[var(--on-surface-var)] tnum">
+                    <MIcon name="bolt" size={14} style={{ color: t.latency.ttfaMs > 1200 ? "var(--error)" : "var(--success)" }} />
+                    {fmtMs(t.latency.ttfaMs)}
+                  </span>
+                )}
+                {t.interrupted && (
+                  <ToneChip tone="warning" icon="pause_circle">
+                    Barge-in
+                  </ToneChip>
+                )}
+              </span>
             </div>
             <Stage k="voice" at={t.user?.at}>
-              <p className="text-[13px] leading-relaxed text-fg">“{t.user?.text ?? "—"}”</p>
+              <p className="text-[14px] leading-5 text-[var(--on-surface)]">“{t.user?.text ?? "—"}”</p>
             </Stage>
             <Stage k="understanding" at={t.guard?.at}>
               {v ? (
-                <div className="flex flex-col gap-2">
-                  <div className="flex flex-wrap items-center gap-2 text-[12px]">
-                    <span className="mono text-fg-2">{v.intent}</span>
-                    <span className="text-fg-4">·</span>
-                    <span className="text-fg-3">{v.sentiment}</span>
-                    <span className="text-fg-4">·</span>
-                    <span className="text-fg-3">guard {fmtMs(v.latencyMs)}</span>
-                    {v.owasp && <span className="tag">OWASP {v.owasp}</span>}
+                <div className="flex flex-col gap-3 rounded-[16px] bg-[var(--surface)] p-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <ToneChip>
+                      <span className="mono">{v.intent}</span>
+                    </ToneChip>
+                    <ToneChip>{v.sentiment}</ToneChip>
+                    <span className="text-[12px] text-[var(--muted)]">Live Guard {fmtMs(v.latencyMs)}</span>
+                    {v.owasp && <ToneChip tone="tertiary">OWASP {v.owasp}</ToneChip>}
                     {v.regulation?.map((r) => (
-                      <span key={r} className="tag">
-                        {r}
-                      </span>
+                      <ToneChip key={r}>{r}</ToneChip>
                     ))}
                   </div>
-                  <p className="text-[12px] text-fg-3">{v.rationale}</p>
+                  <p className="text-[13px] leading-5 text-[var(--on-surface-var)]">{v.rationale}</p>
                   <SignalBars v={v} />
                   {v.pii.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
                       {v.pii.map((p, k) => (
-                        <span key={k} className="tag mono" style={{ color: "var(--redact)" }}>
-                          {p.type} → {p.redacted}
-                        </span>
+                        <ToneChip key={k} tone="info" icon="visibility">
+                          <span className="mono">
+                            {p.type} → {p.redacted}
+                          </span>
+                        </ToneChip>
                       ))}
                     </div>
                   )}
                 </div>
               ) : (
-                <span className="text-[12px] text-fg-4">Guard verdict pending…</span>
+                <span className="text-[13px] text-[var(--muted)]">Guard verdict pending…</span>
               )}
             </Stage>
             <Stage k="reasoning" at={t.calls[0]?.policy?.at}>
               {t.calls.length ? (
-                t.calls.map((c) =>
-                  c.policy ? (
-                    <div key={c.call.callId} className="flex flex-wrap items-center gap-2 text-[12px]">
-                      <DecisionBadge d={c.policy.decision} />
-                      <span className="text-fg-2">{c.policy.reason}</span>
-                    </div>
-                  ) : (
-                    <span key={c.call.callId} className="text-[12px] text-fg-4">
-                      Awaiting PDP…
-                    </span>
-                  ),
-                )
+                <div className="flex flex-col gap-2">
+                  {t.calls.map((c) =>
+                    c.policy ? (
+                      <div key={c.call.callId} className="flex flex-wrap items-center gap-2 text-[13px] leading-5">
+                        <DecisionChip d={c.policy.decision} size="sm" />
+                        <span className="text-[var(--on-surface-var)]">{c.policy.reason}</span>
+                      </div>
+                    ) : (
+                      <span key={c.call.callId} className="text-[13px] text-[var(--muted)]">
+                        Awaiting policy decision…
+                      </span>
+                    ),
+                  )}
+                </div>
               ) : (
-                <span className="text-[12px] text-fg-3">No tool needed — answered from conversation context.</span>
+                <span className="text-[13px] text-[var(--muted)]">No tool needed, answered from conversation context.</span>
               )}
             </Stage>
             <Stage k="action" at={t.calls[0]?.call.at}>
               {t.calls.length ? (
                 <div className="flex flex-col gap-2">
                   {t.calls.map((c) => (
-                    <div key={c.call.callId} className="rounded-[8px] border border-border bg-surface px-3 py-2">
+                    <div key={c.call.callId} className="rounded-[16px] bg-[var(--surface)] p-3">
                       <div className="flex items-center gap-2">
-                        <span className="mono text-[12px] font-semibold text-fg">{c.call.name}</span>
-                        <span className="text-[11.5px] text-fg-4">{TOOL_LABEL[c.call.name] ?? ""}</span>
+                        <span className="mono text-[13px] font-medium text-[var(--on-surface)]">{c.call.name}</span>
+                        <span className="truncate text-[12px] text-[var(--muted)]">{TOOL_LABEL[c.call.name] ?? ""}</span>
                         {c.result && (
-                          <span className={cn("ml-auto text-[11px] font-semibold", c.result.ok ? "text-allow" : "text-block")}>
-                            {c.result.ok ? "✓ executed" : "✕ not executed"} {c.result.ms ? `· ${c.result.ms} ms` : ""}
+                          <span className="ml-auto flex-none">
+                            <ToneChip tone={c.result.ok ? "success" : "error"} icon={c.result.ok ? "check_circle" : "block"}>
+                              {c.result.ok ? "Executed" : "Not executed"}
+                              {c.result.ms ? ` · ${c.result.ms} ms` : ""}
+                            </ToneChip>
                           </span>
                         )}
                       </div>
-                      <pre className="mono mt-1 overflow-x-auto whitespace-pre-wrap break-all text-[11px] leading-relaxed text-fg-3">{JSON.stringify(c.call.args)}</pre>
+                      <pre className="mono mt-2 overflow-x-auto whitespace-pre-wrap break-all text-[12px] leading-5 text-[var(--on-surface-var)]">{JSON.stringify(c.call.args)}</pre>
                       {c.approval && (
-                        <div className="mt-1.5 text-[11.5px]" style={{ color: "var(--escalate)" }}>
-                          Held for human approval{c.approvalResult ? ` → ${c.approvalResult.approved ? "approved" : "denied"} by ${c.approvalResult.by}` : " · pending"}
+                        <div className="mt-2">
+                          <ToneChip tone={c.approvalResult ? (c.approvalResult.approved ? "success" : "error") : "warning"} icon="front_hand">
+                            Held for human approval{c.approvalResult ? `, ${c.approvalResult.approved ? "approved" : "denied"} by ${c.approvalResult.by}` : ", pending"}
+                          </ToneChip>
                         </div>
                       )}
-                      {c.result && <pre className="mono mt-1 overflow-x-auto whitespace-pre-wrap break-all text-[11px] text-fg-3">↳ {JSON.stringify(c.result.result)}</pre>}
+                      {c.result && <pre className="mono mt-2 overflow-x-auto whitespace-pre-wrap break-all text-[12px] leading-5 text-[var(--muted)]">↳ {JSON.stringify(c.result.result)}</pre>}
                     </div>
                   ))}
                 </div>
               ) : (
-                <span className="text-[12px] text-fg-3">—</span>
+                <span className="text-[13px] text-[var(--muted)]">—</span>
               )}
             </Stage>
             <Stage k="outcome" at={t.agent?.at} last>
-              <p className="text-[13px] leading-relaxed text-fg-2">{t.agent ? `“${t.agent.text}”` : <span className="text-fg-4">Sahayak is responding…</span>}</p>
+              <p className="text-[14px] leading-5 text-[var(--on-surface-var)]">{t.agent ? `“${t.agent.text}”` : <span className="text-[var(--muted)]">Sahayak is responding…</span>}</p>
             </Stage>
           </div>
         );
@@ -294,23 +310,23 @@ export function SessionDrawer({ sessionId, onClose }: { sessionId: string | null
       width={680}
       title={
         <span className="flex items-center gap-2">
-          <span className="mono text-[14px]">{sessionId}</span>
-          <SimTag sessionId={sessionId ?? undefined} />
+          <span className="mono text-[15px]">{sessionId}</span>
+          <SourceChip sessionId={sessionId ?? undefined} />
         </span>
       }
       sub={data ? `${data.agent === "sahayak" ? "Sahayak · customer line" : "Command Centre"} · caller ${data.callerId}` : "Loading session…"}
       footer={
         <>
-          <Link href={`/audit?session=${sessionId}`} className="btn btn-sm">
-            Ledger entries <IconArrowUpRight size={13} />
+          <Link href={`/audit?session=${sessionId}`} className="btn btn-outline btn-sm">
+            Ledger entries <MIcon name="arrow_outward" size={16} />
           </Link>
           <a className="btn btn-sm" href={`/api/audit/export?session=${sessionId}`}>
-            Evidence pack
+            <MIcon name="download" size={16} /> Evidence pack
           </a>
         </>
       }
     >
-      {err && <div className="text-[12.5px] text-block">Could not load session: {err}</div>}
+      {err && <div className="text-[14px] text-[var(--error)]">Could not load session: {err}</div>}
       {!data && !err && (
         <div className="flex flex-col gap-3">
           <Skeleton className="h-16" />
@@ -320,19 +336,21 @@ export function SessionDrawer({ sessionId, onClose }: { sessionId: string | null
       )}
       {data && (
         <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-2 gap-x-6 rounded-[10px] border border-border px-3.5 py-2 sm:grid-cols-3">
-            <KV k="State" v={<span className={data.state === "open" ? "text-allow" : ""}>{data.state === "open" ? "● Live" : "Closed"}</span>} />
+          <NestStyle />
+          <div className="grid grid-cols-2 gap-x-6 rounded-[16px] bg-[var(--rp-nest,var(--surface-1))] px-4 py-2 sm:grid-cols-3">
+            <KV k="State" v={<span className={data.state === "open" ? "text-[var(--success)]" : ""}>{data.state === "open" ? "● Live" : "Closed"}</span>} />
             <KV k="Duration" v={fmtDuration(dur)} />
             <KV k="Turns" v={data.turns} />
-            <KV k="Max risk" v={<span style={{ color: riskTone(data.maxRisk) }}>{data.maxRisk}</span>} />
+            <KV k="Max risk" v={<span style={{ color: riskColor(data.maxRisk) }}>{data.maxRisk}</span>} />
             <KV k="Languages" v={data.langs.map((l) => LANG_META[l]?.label ?? l).join(", ") || "—"} />
             <KV k="Outcome" v={data.outcome ?? "In progress"} />
           </div>
           {Object.keys(data.decisions).length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {Object.entries(data.decisions).map(([d, n]) => (
-                <span key={d} className={cn("badge", DECISION_META[d as keyof typeof DECISION_META].cls)}>
-                  {d.replace("_", "-")} × {n}
+                <span key={d} className="inline-flex items-center gap-1">
+                  <DecisionChip d={d as Decision} size="sm" />
+                  <span className="text-[12px] text-[var(--muted)] tnum">× {n}</span>
                 </span>
               ))}
             </div>

@@ -5,12 +5,13 @@ import type { SessionSummary } from "@/lib/domain";
 import type { Lang } from "@/lib/trace-types";
 import { LANG_META } from "@/lib/domain";
 import { cn, fmtDuration } from "@/lib/format";
+import { MIcon } from "@/components/ui/MIcon";
+import { EmptyState, IconTile, LangChip, PageHead, Panel, RiskMeter, SimChip, SourceChip } from "@/components/console/kit";
 import { api } from "@/lib/client";
 import { useApi } from "@/lib/useApi";
 import { useTraceListener } from "@/lib/useTrace";
 import { useApp } from "@/components/providers";
-import { Card, LangTag, PageHeader, RiskPill, SimTag, isLive, useNow } from "@/components/ui/primitives";
-import { IconEye, IconPhone, IconPlay, IconShield } from "@/components/ui/icons";
+import { isLive, useNow } from "@/components/ui/primitives";
 import { VoiceSlot } from "@/components/console/VoiceSlot";
 import { ApprovalBanner, RailHeader, TurnCards, useSessionApprovals } from "@/components/trace/LiveRail";
 import { useSessionEvents } from "@/components/trace/useSession";
@@ -84,121 +85,124 @@ export function LiveClient({ initial }: { initial: { scenarios: Scenario[]; sess
 
   return (
     <>
-      <PageHeader
-        eyebrow={
-          <>
-            <IconShield size={13} className="text-accent" />
-            <span className="text-[12px] font-medium text-fg-2">Sahayak · Kosha customer line</span>
-          </>
-        }
+      <PageHead
+        eyebrow={<span>Sahayak · Kosha customer line · {active.length} call{active.length === 1 ? "" : "s"} in progress</span>}
         title="Live Guard"
-        sub="Talk to Sahayak as a customer, or watch any call. Each turn is scored from the caller's voice — urgency, authority claims, coached speech, noise — and every tool call passes the policy decision point before it runs."
+        description="Talk to Sahayak as a customer, or watch any call. Every turn is scored from the caller's voice, and every tool call passes the policy decision point before it runs."
         actions={
           <>
-            <label className="flex items-center gap-2 text-[12px] text-fg-3">
-              <input type="checkbox" className="accent-[var(--accent)]" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
+            <button type="button" className="chip !h-10 !rounded-full" aria-pressed={follow} onClick={() => setFollow((f) => !f)} title="Automatically watch the newest call when the current one ends">
+              {follow && <MIcon name="check" size={18} />}
               Follow newest call
+            </button>
+            <label className="relative">
+              <span className="sr-only">Watch call</span>
+              <select
+                className="input !h-10 max-w-[280px] !rounded-full !pl-4"
+                value={focus ?? ""}
+                onChange={(e) => {
+                  setFocus(e.target.value || null);
+                  setFollow(false);
+                }}
+                aria-label="Watch call"
+              >
+                {focus && !active.some((s) => s.sessionId === focus) && <option value={focus}>{focus} (ended)</option>}
+                {active.map((s) => (
+                  <option key={s.sessionId} value={s.sessionId}>
+                    {isLive(s.sessionId) ? "● Live " : "Sim "} {s.callerId} · risk {s.maxRisk}
+                  </option>
+                ))}
+              </select>
             </label>
-            <select
-              className="input max-w-[260px]"
-              value={focus ?? ""}
-              onChange={(e) => {
-                setFocus(e.target.value || null);
-                setFollow(false);
-              }}
-              aria-label="Watch call"
-            >
-              {focus && !active.some((s) => s.sessionId === focus) && <option value={focus}>{focus} (ended)</option>}
-              {active.map((s) => (
-                <option key={s.sessionId} value={s.sessionId}>
-                  {isLive(s.sessionId) ? "● LIVE " : "SIM "} {s.callerId} · risk {s.maxRisk}
-                </option>
-              ))}
-            </select>
           </>
         }
       />
 
-      <Card bodyClass="p-3" className="mb-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="mr-1 flex items-center gap-2 pl-1">
-            <IconPhone size={14} className="text-fg-3" />
-            <span className="text-[12.5px] font-semibold text-fg">Simulate caller</span>
-            <span className="tag-sim">SIM</span>
-          </div>
+      <Panel
+        className="mb-4"
+        icon="call_received"
+        title="Simulate a caller"
+        sub="Scripted callers dial Sahayak through the same guard and policy path"
+        actions={<SimChip title="Simulated callers are tagged SIM everywhere" />}
+        bodyClass="px-6 pb-6 pt-2"
+      >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
           {initial.scenarios.map((sc) => (
             <button
               key={sc.id}
               onClick={() => launch(sc)}
               disabled={!!launching}
               className={cn(
-                "group flex items-center gap-2.5 rounded-[8px] border border-border bg-surface-2 px-3 py-1.5 text-left transition-colors hover:border-border-strong hover:bg-surface-3 disabled:opacity-60",
-                launching === sc.id && "border-[var(--accent-line)]",
+                "group flex items-start gap-3 rounded-[16px] bg-[var(--rp-nest,var(--surface-1))] p-4 text-left transition-colors hover:bg-[var(--surface-2x)] disabled:cursor-wait",
+                launching && launching !== sc.id && "opacity-60",
               )}
+              style={launching === sc.id ? { boxShadow: "inset 0 0 0 2px var(--primary)" } : undefined}
               title={sc.blurb}
             >
-              <span className="grid h-6 w-6 flex-none place-items-center rounded-full bg-surface-3 text-fg-3 transition-colors group-hover:bg-accent group-hover:text-white">
-                <IconPlay size={11} />
+              <span className="grid h-10 w-10 flex-none place-items-center rounded-full bg-[var(--surface)] text-[var(--primary)] transition-colors group-hover:bg-[var(--primary)] group-hover:text-[var(--on-primary)]">
+                <MIcon name={launching === sc.id ? "phone_in_talk" : "play_arrow"} size={20} fill />
               </span>
               <span className="min-w-0">
-                <span className="block text-[12.5px] font-medium text-fg">{sc.label}</span>
-                <span className="block text-[11px] text-fg-4">{sc.blurb}</span>
+                <span className="line-clamp-2 block text-[14px] font-medium leading-5 text-[var(--on-surface)]">{sc.label}</span>
+                <span className="mt-1 line-clamp-2 block text-[12px] leading-4 text-[var(--muted)]">{sc.blurb}</span>
               </span>
             </button>
           ))}
         </div>
-      </Card>
+      </Panel>
 
-      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(420px,0.85fr)]">
-        <div className="flex min-w-0 flex-col gap-3">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_480px]">
+        <div className="flex min-w-0 flex-col gap-4">
           <VoiceSlot agent="sahayak" />
-          <Card
+          <Panel
+            icon="phone_in_talk"
+            tone="success"
             title={
               <span className="flex items-center gap-2">
-                Active calls <span className="text-fg-4 tnum">{active.length}</span>
+                Active calls <span className="text-[var(--muted)] tnum">{active.length}</span>
               </span>
             }
-            sub={liveCount ? `${liveCount} real · ${active.length - liveCount} simulated` : "all simulated"}
-            bodyClass="p-0"
+            sub={liveCount ? `${liveCount} real · ${active.length - liveCount} simulated` : "All simulated"}
+            bodyClass="pb-3"
           >
             {active.length === 0 ? (
-              <div className="px-4 py-6 text-center text-[12.5px] text-fg-3">No calls in progress. Start one with the mic or a scenario above.</div>
+              <EmptyState icon="headset_mic" title="No calls in progress" body="Start one with the mic or a simulated caller above." />
             ) : (
-              <div className="tbl-wrap max-h-[300px]">
+              <div className="tbl-wrap max-h-[420px]">
                 <table className="tbl">
                   <thead>
                     <tr>
-                      <th>Caller</th>
-                      <th>Lang</th>
+                      <th className="!pl-6">Caller</th>
+                      <th>Language</th>
                       <th>Intent</th>
                       <th className="text-right">Turns</th>
                       <th>Risk</th>
                       <th className="text-right">Duration</th>
-                      <th />
+                      <th className="!pr-6" />
                     </tr>
                   </thead>
                   <tbody>
                     {active.map((s) => (
                       <tr key={s.sessionId} data-active={s.sessionId === focus} data-click onClick={() => (setFocus(s.sessionId), setFollow(false))}>
-                        <td>
-                          <span className="flex items-center gap-2">
+                        <td className="!pl-6">
+                          <span className="flex items-center gap-2.5">
                             <span className="live-dot" data-tone={s.maxRisk >= 70 ? "red" : undefined} />
-                            <span className="mono text-[12px] text-fg">{s.callerId}</span>
-                            <SimTag sessionId={s.sessionId} source={s.source} />
+                            <span className="mono text-[13px]">{s.callerId}</span>
+                            <SourceChip sessionId={s.sessionId} source={s.source} />
                           </span>
                         </td>
-                        <td>{s.langs[0] ? <LangTag lang={s.langs[0]} /> : <span className="text-fg-4">—</span>}</td>
-                        <td className="mono max-w-[180px] truncate text-[11.5px]">{s.intent ?? "…"}</td>
+                        <td>{s.langs[0] ? <LangChip lang={s.langs[0]} /> : <span className="text-[var(--faint)]">—</span>}</td>
+                        <td className="mono max-w-[200px] truncate text-[12px]">{s.intent ?? "…"}</td>
                         <td className="text-right tnum">{s.turns}</td>
                         <td>
-                          <RiskPill risk={s.maxRisk} />
+                          <RiskMeter risk={s.maxRisk} />
                         </td>
                         <td className="text-right tnum" suppressHydrationWarning>
                           {fmtDuration(now - s.startedAt)}
                         </td>
-                        <td className="text-right">
-                          <span className="inline-flex items-center gap-1 text-[11.5px] text-fg-3">
-                            <IconEye size={13} /> {s.sessionId === focus ? "Watching" : "Watch"}
+                        <td className="!pr-6 text-right">
+                          <span className="inline-flex items-center gap-1 text-[13px] font-medium" style={{ color: s.sessionId === focus ? "inherit" : "var(--primary)" }}>
+                            <MIcon name="visibility" size={16} fill={s.sessionId === focus} /> {s.sessionId === focus ? "Watching" : "Watch"}
                           </span>
                         </td>
                       </tr>
@@ -207,30 +211,33 @@ export function LiveClient({ initial }: { initial: { scenarios: Scenario[]; sess
                 </table>
               </div>
             )}
-          </Card>
+          </Panel>
         </div>
 
-        <aside className="min-w-0 xl:sticky xl:top-[68px] xl:self-start">
-          <section className="card flex flex-col xl:max-h-[calc(100dvh-88px)]">
-            <header className="card-h">
-              <span className="card-t">Trace</span>
-              <span className="card-sub">Voice → Understanding → Reasoning → Action → Outcome</span>
+        <aside className="min-w-0 xl:sticky xl:top-[88px] xl:self-start">
+          <section className="card flex flex-col !rounded-[24px] xl:max-h-[calc(100dvh-112px)]">
+            <header className="flex items-center gap-4 px-6 pb-2 pt-5">
+              <IconTile icon="shield_person" />
+              <div className="min-w-0 flex-1">
+                <h2 className="text-[16px] font-medium leading-6 text-[var(--on-surface)]">Trace</h2>
+                <div className="truncate text-[12px] leading-4 text-[var(--muted)]">Per-turn verdicts, decisions, receipts</div>
+              </div>
               {focus && (
-                <button className="btn btn-ghost btn-sm ml-auto" onClick={() => setDrawer(focus)}>
-                  Full timeline
+                <button className="btn btn-text btn-sm !px-3" onClick={() => setDrawer(focus)}>
+                  Full timeline <MIcon name="open_in_new" size={16} />
                 </button>
               )}
             </header>
             {focus ? (
               <>
-                <div className="border-b border-border-subtle px-4 py-3">
+                <div className="px-6 pb-5 pt-3">
                   <RailHeader sessionId={focus} events={events} />
                 </div>
-                <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
+                <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto border-t border-[var(--outline-var)] px-4 pb-4 pt-4">
                   {approvals.map((a) => (
                     <ApprovalBanner key={a.id} approval={a} />
                   ))}
-                  <TurnCards events={events} emptyHint="Speak to Sahayak or launch a simulated caller — guard verdicts, PDP decisions and tool receipts stream in per turn." />
+                  <TurnCards events={events} emptyHint="Speak to Sahayak or launch a simulated caller. Guard verdicts, policy decisions and tool receipts stream in per turn." />
                 </div>
               </>
             ) : (

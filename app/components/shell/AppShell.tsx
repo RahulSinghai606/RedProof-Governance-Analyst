@@ -94,10 +94,10 @@ function TopBar({ status }: { status?: Status }) {
   return (
     <header className="glass sticky top-0 z-40 border-b border-[var(--outline-var)]">
       <div className="mx-auto flex h-16 max-w-[1440px] items-center gap-4 px-4 lg:px-8">
-        <Link href="/overview" className="flex items-center gap-3 rounded-full pr-2" aria-label="RedProof Voice home">
+        <Link href="/overview" className="flex flex-none items-center gap-3 whitespace-nowrap rounded-full pr-2" aria-label="RedProof Voice home">
           <Wordmark size={18} />
         </Link>
-        <span className="hidden items-center gap-2 rounded-full bg-[var(--surface-1)] py-1 pl-1.5 pr-3 text-[13px] font-medium text-[var(--on-surface-var)] md:inline-flex">
+        <span className="hidden flex-none items-center gap-2 whitespace-nowrap rounded-full bg-[var(--surface-1)] py-1 pl-1.5 pr-3 text-[13px] font-medium text-[var(--on-surface-var)] xl:inline-flex">
           <span className="grid h-6 w-6 place-items-center rounded-full bg-[var(--primary-container)] text-[11px] font-semibold text-[var(--on-primary-container)]">K</span>
           Kosha Finance
           <span className="text-[var(--faint)]">·</span>
@@ -109,10 +109,10 @@ function TopBar({ status }: { status?: Status }) {
 
         <button
           onClick={() => setPaletteOpen(true)}
-          className="mx-auto hidden h-11 w-full max-w-[560px] items-center gap-3 rounded-full bg-[var(--surface-1)] px-4 text-left text-[14px] text-[var(--muted)] transition-colors hover:bg-[var(--surface-2x)] md:flex"
+          className="mx-auto hidden h-11 w-full min-w-0 max-w-[520px] items-center gap-3 rounded-full bg-[var(--surface-1)] px-4 text-left text-[14px] text-[var(--muted)] transition-colors hover:bg-[var(--surface-2x)] md:flex"
         >
           <MIcon name="search" size={20} />
-          <span className="flex-1">Search pages, sessions, actions</span>
+          <span className="flex-1 truncate">Search pages, sessions, actions</span>
           <span className="flex items-center gap-1">
             <span className="kbd">⌘</span>
             <span className="kbd">K</span>
@@ -121,7 +121,7 @@ function TopBar({ status }: { status?: Status }) {
 
         <div className="ml-auto flex items-center gap-1 md:ml-0">
           <span
-            className="mr-2 hidden h-9 items-center gap-2 rounded-full px-3 text-[13px] text-[var(--on-surface-var)] lg:inline-flex"
+            className="mr-2 hidden h-9 flex-none items-center gap-2 whitespace-nowrap rounded-full px-3 text-[13px] text-[var(--on-surface-var)] lg:inline-flex"
             style={{ boxShadow: "inset 0 0 0 1px var(--outline-var)" }}
             title={stream === "open" ? "Event stream connected" : "Reconnecting to event stream"}
           >
@@ -243,8 +243,39 @@ const DOCK_MAG = 72;
 const DOCK_DIST = 160;
 const DOCK_SPRING = { mass: 0.1, stiffness: 170, damping: 14 };
 
+function useCompact() {
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 639px)");
+    const on = () => setCompact(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return compact;
+}
+
 function Dock({ path, pending }: { path: string; pending: number }) {
   const mouseX = useMotionValue(Infinity);
+  const compact = useCompact();
+  if (compact) {
+    return (
+      <nav aria-label="Primary" className="fixed inset-x-0 bottom-3 z-50 flex justify-center px-2">
+        <div className="glass flex max-w-full items-center gap-1 overflow-x-auto rounded-[24px] p-1.5" style={{ boxShadow: "var(--elev-3), inset 0 0 0 1px var(--outline-var)", scrollbarWidth: "none" }}>
+          {FLAT.map((it) => {
+            const active = path === it.href || path.startsWith(it.href + "/");
+            const badge = it.href === "/approvals" ? pending : 0;
+            return (
+              <Link key={it.href} href={it.href} aria-label={it.label} aria-current={active ? "page" : undefined} className={cn("relative grid h-10 w-10 flex-none place-items-center rounded-[14px]", active ? "bg-[var(--primary-container)] text-[var(--on-primary-container)]" : "text-[var(--on-surface-var)]")}>
+                <MIcon name={it.icon} size={20} fill={active} />
+                {badge > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-[var(--g-red)] px-1 text-[10px] font-semibold text-white">{badge}</span>}
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+    );
+  }
   return (
     <nav aria-label="Primary" className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex justify-center px-3">
       <motion.div

@@ -5,3 +5,4 @@ __pycache__/
 .redproof_api_key
 *.log
 .env*
+.auth_secret

@@ -1,40 +1,49 @@
 "use client";
-// Visual shell shown while the voice engine loads, or if it is unavailable.
-import { IconMic } from "@/components/ui/icons";
+// Visual shell shown while the voice engine loads, or if it is unavailable. Mirrors the
+// VoiceConsole layout so the page does not jump when the real console mounts.
 import type { AgentKind } from "@/lib/trace-types";
+import { MIcon } from "@/components/ui/MIcon";
+import { Speeder, SpeedLines } from "@/components/brand/Loader";
 
 export function VoicePanel({ agent, state, detail }: { agent: AgentKind; state: "loading" | "unavailable"; detail?: string }) {
-  const bars = Array.from({ length: 48 });
+  const loading = state === "loading";
   return (
-    <div className="card relative flex min-h-[440px] flex-col overflow-hidden">
-      <div className="card-h">
-        <span className="card-t">{agent === "command" ? "RedProof Command Centre" : "Sahayak · Kosha customer line"}</span>
-        <span className="card-sub">Gemini Live · native audio</span>
-        <span className="ml-auto flex items-center gap-1.5 text-[11.5px] text-fg-3">
-          <span className="live-dot" data-tone={state === "loading" ? "amber" : "off"} />
-          {state === "loading" ? "Connecting" : "Offline"}
+    <section className="card relative flex min-h-[640px] flex-col overflow-hidden !rounded-[32px]">
+      <header className="flex items-center gap-4 px-6 pt-5">
+        <span className="grid h-10 w-10 flex-none place-items-center rounded-full text-white" style={{ background: "var(--gemini)" }}>
+          <MIcon name={agent === "command" ? "graphic_eq" : "support_agent"} size={20} />
         </span>
-      </div>
-      <div className="dotgrid flex flex-1 flex-col items-center justify-center gap-6 px-6 py-10">
-        <div className="relative grid place-items-center">
-          <span className="absolute h-[148px] w-[148px] rounded-full border border-border" />
-          <span className="absolute h-[112px] w-[112px] rounded-full border border-border-strong" />
-          <button disabled className="relative grid h-[76px] w-[76px] place-items-center rounded-full border border-border-strong bg-surface-2 text-fg-3" aria-label="Microphone (unavailable)">
-            <IconMic size={28} />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[16px] font-medium leading-6 text-[var(--on-surface)]">{agent === "command" ? "RedProof Command Centre" : "Sahayak · Kosha customer line"}</div>
+          <div className="mono text-[12px] leading-4 text-[var(--muted)]">Gemini Live · native audio</div>
+        </div>
+        <span className="inline-flex h-8 items-center gap-2 rounded-full px-3 text-[13px] font-medium text-[var(--on-surface-var)]" style={{ boxShadow: "inset 0 0 0 1px var(--outline-var)" }}>
+          <span className="live-dot" data-tone={loading ? "amber" : "off"} />
+          {loading ? "Loading" : "Offline"}
+        </span>
+      </header>
+      <div className="flex flex-1 flex-col items-center justify-center gap-6 px-6 py-10">
+        <div className="relative grid h-[208px] w-[208px] place-items-center">
+          <span className="absolute inset-[24px] rounded-full" style={{ boxShadow: "0 0 0 1px var(--outline-var)" }} />
+          <button disabled className="relative grid h-[120px] w-[120px] place-items-center rounded-full bg-[var(--rp-nest,var(--surface-1))] text-[var(--muted)]" aria-label="Microphone (unavailable)">
+            <MIcon name={loading ? "mic" : "mic_off"} size={44} />
           </button>
         </div>
-        <div className="flex h-10 items-center gap-[3px]" aria-hidden>
-          {bars.map((_, i) => (
-            <span key={i} className="w-[3px] rounded-full bg-[var(--border-strong)]" style={{ height: `${6 + Math.abs(Math.sin(i * 0.55)) * 18}px`, opacity: state === "loading" ? 0.9 : 0.5 }} />
-          ))}
-        </div>
-        <div className="max-w-[420px] text-center">
-          <div className="text-[13px] font-semibold text-fg-2">{state === "loading" ? "Starting voice session…" : "Voice engine not connected"}</div>
-          <div className="mt-1 text-[12px] text-fg-3">
-            {detail ?? (state === "loading" ? "Loading microphone, audio worklets and the Gemini Live bridge." : "Run the console through server.mjs so the /ws/live WebSocket bridge is available. Traces from other calls still stream on the right.")}
+        {loading && (
+          <div className="relative h-[60px] w-full max-w-[420px] overflow-hidden">
+            <SpeedLines />
+            <div className="grid h-full place-items-center">
+              <Speeder style={{ transform: "scale(.6)" }} />
+            </div>
+          </div>
+        )}
+        <div className="max-w-[440px] text-center">
+          <div className="text-[22px] leading-7 text-[var(--on-surface)]">{loading ? "Starting voice session…" : "Voice engine not connected"}</div>
+          <div className="mt-1 text-[14px] leading-5 text-[var(--muted)]">
+            {detail ?? (loading ? "Loading microphone, audio worklets and the Gemini Live bridge." : "Run the console through server.mjs so the /ws/live WebSocket bridge is available. Traces from other calls still stream on the right.")}
           </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

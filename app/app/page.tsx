@@ -1,9 +1,26 @@
-// Landing page placeholder (replaced by the landing build).
-import Link from "next/link";
+// Public landing page for RedProof Voice. Sections live in components/landing.
+import { Feature } from "@/components/landing/Feature";
+import { Governance } from "@/components/landing/Governance";
+import { Hero } from "@/components/landing/Hero";
+import { HowItWorks } from "@/components/landing/HowItWorks";
+import { Nav } from "@/components/landing/Nav";
+import { Closing, GeminiSection, Pricing, Problem } from "@/components/landing/Sections";
+import "@/components/landing/landing.css";
+
 export default function Landing() {
   return (
-    <main className="grid min-h-dvh place-items-center">
-      <Link href="/login" className="btn btn-primary">Sign in</Link>
-    </main>
+    <div className="lp" data-theme="light">
+      <Nav />
+      <main>
+        <Hero />
+        <Problem />
+        <HowItWorks />
+        <Feature />
+        <Governance />
+        <GeminiSection />
+        <Pricing />
+        <Closing />
+      </main>
+    </div>
   );
 }

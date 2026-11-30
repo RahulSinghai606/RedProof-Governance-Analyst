@@ -1,11 +1,11 @@
 "use client";
 import { useMemo, useState } from "react";
 import { useApp } from "@/components/providers";
-import { Card, DecisionBadge, PageHeader, Ticker } from "@/components/ui/primitives";
-import { Histogram, Sparkline } from "@/components/charts/charts";
-import { IconCheck, IconExternal, IconLock, IconPolicy, IconX } from "@/components/ui/icons";
+import { Banner, Card, DecisionBadge, OutlineTag, PageHeader, SectionLabel, StatTile, StatusChip, Ticker, type Tone } from "@/components/ui/primitives";
+import { ChartLegend, Histogram, Sparkline } from "@/components/charts/charts";
+import { MIcon } from "@/components/ui/MIcon";
 import { cn, fmtDate, fmtNum } from "@/lib/format";
-import { DECISION_META, OWASP_2025, type Control } from "@/lib/domain";
+import { OWASP_2025, type Control } from "@/lib/domain";
 import type { Decision } from "@/lib/trace-types";
 
 interface Rule {
@@ -31,12 +31,15 @@ export interface PoliciesData {
 }
 
 const D = 86400_000;
-const BANDS: { d: Decision; color: string }[] = [
-  { d: "ALLOW", color: "var(--allow)" },
-  { d: "STEP_UP", color: "var(--stepup)" },
-  { d: "ESCALATE", color: "var(--escalate)" },
-  { d: "BLOCK", color: "var(--block)" },
-];
+/** strong colour (charts, sparklines) + tonal container (band bar) per decision */
+const DTONE: Record<Decision, { strong: string; bg: string; fg: string }> = {
+  ALLOW: { strong: "var(--g-green)", bg: "var(--success-c)", fg: "var(--success)" },
+  REDACT: { strong: "var(--g-blue)", bg: "var(--info-c)", fg: "var(--info)" },
+  STEP_UP: { strong: "#9B72CB", bg: "var(--tertiary-c)", fg: "var(--tertiary)" },
+  ESCALATE: { strong: "var(--g-yellow)", bg: "var(--warning-c)", fg: "var(--warning)" },
+  BLOCK: { strong: "var(--g-red)", bg: "var(--error-c)", fg: "var(--error)" },
+};
+const BANDS: { d: Decision; color: string }[] = (["ALLOW", "STEP_UP", "ESCALATE", "BLOCK"] as Decision[]).map((d) => ({ d, color: DTONE[d].strong }));
 
 const TOOLS: { name: string; agent: "Sahayak" | "Command Centre"; kind: "read" | "write"; def: Decision; readback: boolean; stepUp: string; escalate: string; rules: string[] }[] = [
   { name: "lookup_account", agent: "Sahayak", kind: "read", def: "REDACT", readback: false, stepUp: "—", escalate: "Third-party requester → BLOCK", rules: ["P-02", "P-04", "P-05"] },
@@ -59,6 +62,22 @@ const RETENTION = [
 
 function bandOf(r: number, t: { step: number; esc: number; block: number }): Decision {
   return r >= t.block ? "BLOCK" : r >= t.esc ? "ESCALATE" : r >= t.step ? "STEP_UP" : "ALLOW";
+}
+
+function Tag({ children, title, mono, tone }: { children: React.ReactNode; title?: string; mono?: boolean; tone?: "primary" | "neutral" | "error" | "warning" }) {
+  const st =
+    tone === "primary"
+      ? { background: "var(--primary-container)", color: "var(--on-primary-container)" }
+      : tone === "error"
+        ? { background: "var(--error-c)", color: "var(--error)" }
+        : tone === "warning"
+          ? { background: "var(--warning-c)", color: "var(--warning)" }
+          : { background: "var(--surface-1)", color: "var(--on-surface-var)" };
+  return (
+    <span title={title} className={cn("inline-flex h-6 flex-none items-center whitespace-nowrap rounded-[8px] px-2 text-[12px] font-medium leading-4", mono && "font-mono")} style={st}>
+      {children}
+    </span>
+  );
 }
 
 export function PoliciesClient({ initial }: { initial: PoliciesData }) {
@@ -91,20 +110,22 @@ export function PoliciesClient({ initial }: { initial: PoliciesData }) {
 
   const thr = draft ? t : base;
   const policyHint = "Requires Risk Officer";
+  const unchanged = t.step === 40 && t.esc === 70 && t.block === 90;
+  const requestReview = () => toast({ title: "Draft saved locally", body: "v15 is a client-side draft in this prototype — not published to the PDP.", tone: "warn" });
 
   return (
     <>
       <PageHeader
-        eyebrow={<span className="eyebrow">Govern · Guardrail policy</span>}
+        eyebrow={<span>Govern · Guardrail policy</span>}
         title={`Policy set ${active.version}`}
-        sub="The Policy Decision Point evaluates every Sahayak tool call and Command Centre action against this versioned rule set — ALLOW, REDACT, STEP-UP, ESCALATE or BLOCK — before anything touches core banking."
+        sub="The Policy Decision Point evaluates every Sahayak tool call and Command Centre action against this versioned rule set (Allow, Redact, Step-up, Escalate or Block) before anything touches core banking."
         actions={
           <>
-            <a className="btn" href="/api/policies" target="_blank" rel="noreferrer">
-              <IconExternal size={13} /> Policy JSON
+            <a className="btn btn-outline" href="/api/policies" target="_blank" rel="noreferrer">
+              <MIcon name="data_object" size={18} /> Policy JSON
             </a>
             <button
-              className={cn("btn", draft ? "" : "btn-primary")}
+              className={cn("btn", draft ? "btn-outline" : "btn-primary")}
               disabled={!can("policy")}
               title={can("policy") ? "Edit thresholds as an unpublished draft and replay last 24h" : policyHint}
               onClick={() => {
@@ -114,11 +135,11 @@ export function PoliciesClient({ initial }: { initial: PoliciesData }) {
             >
               {draft ? (
                 <>
-                  <IconX size={13} /> Discard draft
+                  <MIcon name="close" size={18} /> Discard draft
                 </>
               ) : (
                 <>
-                  <IconPolicy size={13} /> Draft v15
+                  <MIcon name="edit_note" size={20} /> Draft v15
                 </>
               )}
             </button>
@@ -126,47 +147,85 @@ export function PoliciesClient({ initial }: { initial: PoliciesData }) {
         }
       />
 
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        <Kpi label="Active rules" value={data.rules.length} foot={`${active.version} · published ${fmtDate(data.now - active.daysAgo * D)}`} />
-        <Kpi label="Decisions enforced · 24h" value={<Ticker value={totals.hits} />} foot="across Sahayak tool calls" />
-        <Kpi label="Blocked · 24h" value={<Ticker value={totals.block} />} foot={`${((totals.block / Math.max(1, totals.hits)) * 100).toFixed(1)}% of decisions`} tone="var(--block)" />
-        <Kpi label="PII classes masked" value={data.pii.length} foot="Aadhaar · PAN · card · OTP …" />
-        <Kpi label="Controls implemented" value={`${totals.impl}/${data.controls.length}`} foot="DPDP · FREE-AI · ISO 42001 · OWASP" />
+      {draft && (
+        <Banner
+          tone="warning"
+          icon="edit_note"
+          className="enter mb-4"
+          title={
+            <span className="flex flex-wrap items-center gap-2">
+              Draft v15 · not published · not live
+              <OutlineTag className="!text-[var(--warning)] !shadow-[inset_0_0_0_1px_var(--warning)]">DRAFT</OutlineTag>
+            </span>
+          }
+          actions={
+            <button className="btn btn-sm btn-outline !bg-[var(--surface)]" onClick={requestReview}>
+              Request review
+            </button>
+          }
+        >
+          The PDP keeps enforcing {active.version}. Threshold changes below only replay the last 24 h of guard scores in your browser. Publishing creates v15 in the ledger as policy.publish and needs a second Risk Officer.
+        </Banner>
+      )}
+
+      <div className="mb-4 grid grid-cols-1 gap-4 min-[520px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
+        <StatTile icon="rule" label="Active rules" value={data.rules.length} foot={`${active.version} · published ${fmtDate(data.now - active.daysAgo * D)}`} />
+        <StatTile icon="gavel" label="Decisions enforced · 24 h" value={<Ticker value={totals.hits} />} foot="Across Sahayak tool calls" />
+        <StatTile icon="block" label="Blocked · 24 h" value={<Ticker value={totals.block} />} foot={`${((totals.block / Math.max(1, totals.hits)) * 100).toFixed(1)}% of decisions`} tone="var(--error)" />
+        <StatTile icon="visibility_off" label="PII classes masked" value={data.pii.length} foot="Aadhaar · PAN · card · OTP …" />
+        <StatTile icon="verified_user" label="Controls implemented" value={`${totals.impl}/${data.controls.length}`} foot="DPDP · FREE-AI · ISO 42001 · OWASP" />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
         <Card
           title="Risk thresholds"
           sub="Live Guard risk 0–100 → PDP decision for write tools"
-          actions={draft ? <span className="badge d-escalate">draft — not published</span> : <span className="badge d-allow">{active.version} active</span>}
+          icon="tune"
+          iconTone={draft ? "warning" : "primary"}
+          actions={
+            draft ? (
+              <StatusChip tone="warning" icon="edit_note">
+                Draft v15 · not live
+              </StatusChip>
+            ) : (
+              <StatusChip tone="success" icon="check_circle">
+                {active.version} active
+              </StatusChip>
+            )
+          }
         >
-          <div className="mb-1 flex items-center justify-between">
-            <span className="eyebrow">Guard risk distribution · last 24h</span>
-            <span className="text-[11px] text-fg-4 tnum">{fmtNum(data.risks.length)} scored turns</span>
-          </div>
-          <Histogram counts={dist.counts} labels={dist.counts.map((_, i) => `${i * 5}–${i * 5 + 4}`)} height={120} colorFor={(i) => BANDS.find((b) => b.d === bandOf(i * 5 + 2, thr))!.color} />
-          <ThresholdScale t={thr} />
+          <SectionLabel right={`${fmtNum(data.risks.length)} scored turns`}>Guard risk distribution · last 24 h</SectionLabel>
+          <Histogram counts={dist.counts} labels={dist.counts.map((_, i) => `${i * 5}–${i * 5 + 4}`)} height={136} colorFor={(i) => BANDS.find((b) => b.d === bandOf(i * 5 + 2, thr))!.color} />
+          <ThresholdScale t={thr} draft={draft} />
           {draft && (
-            <div className="mt-4 grid grid-cols-1 gap-3 rounded-[10px] border border-dashed border-border-strong p-3.5 sm:grid-cols-3">
-              <Slider label="STEP-UP from" value={t.step} min={10} max={t.esc - 5} color="var(--stepup)" onChange={(v) => setT({ ...t, step: v })} />
-              <Slider label="ESCALATE from" value={t.esc} min={t.step + 5} max={t.block - 5} color="var(--escalate)" onChange={(v) => setT({ ...t, esc: v })} />
-              <Slider label="BLOCK from" value={t.block} min={t.esc + 5} max={99} color="var(--block)" onChange={(v) => setT({ ...t, block: v })} />
+            <div className="mt-5 rounded-[16px] bg-[var(--warning-c)] p-4">
+              <div className="mb-3 flex items-center gap-2 text-[14px] font-medium text-[var(--warning)]">
+                <MIcon name="edit_note" size={18} />
+                Draft thresholds
+                <span className="font-normal text-[var(--on-surface-var)]">· drag to replay the last 24 h</span>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <Slider label="Step-up from" value={t.step} min={10} max={t.esc - 5} color={DTONE.STEP_UP.fg} onChange={(v) => setT({ ...t, step: v })} />
+                <Slider label="Escalate from" value={t.esc} min={t.step + 5} max={t.block - 5} color={DTONE.ESCALATE.fg} onChange={(v) => setT({ ...t, esc: v })} />
+                <Slider label="Block from" value={t.block} min={t.esc + 5} max={99} color={DTONE.BLOCK.fg} onChange={(v) => setT({ ...t, block: v })} />
+              </div>
             </div>
           )}
-          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-[16px] bg-[var(--outline-var)] sm:grid-cols-4">
             {BANDS.map((b) => {
               const delta = dist.nxt[b.d] - dist.cur[b.d];
+              const n = dist[draft ? "nxt" : "cur"][b.d];
               return (
-                <div key={b.d} className="rounded-[8px] border border-border bg-surface-2 px-3 py-2">
-                  <div className="flex items-center justify-between">
+                <div key={b.d} className="bg-[var(--surface-1)] px-4 py-3">
+                  <div className="flex items-center justify-between gap-2">
                     <DecisionBadge d={b.d} size="sm" />
-                    <span className="text-[11px] text-fg-4 tnum">{((dist[draft ? "nxt" : "cur"][b.d] / Math.max(1, data.risks.length)) * 100).toFixed(1)}%</span>
+                    <span className="font-mono text-[12px] text-[var(--muted)] tnum">{((n / Math.max(1, data.risks.length)) * 100).toFixed(1)}%</span>
                   </div>
-                  <div className="mt-1 flex items-baseline gap-1.5">
-                    <span className="text-[17px] font-semibold text-fg tnum">{fmtNum(dist[draft ? "nxt" : "cur"][b.d])}</span>
-                    <span className="text-[11px] text-fg-4">turns</span>
+                  <div className="mt-2 flex items-baseline gap-1.5">
+                    <span className="text-[22px] leading-7 text-[var(--on-surface)] tnum">{fmtNum(n)}</span>
+                    <span className="text-[12px] text-[var(--muted)]">turns</span>
                     {draft && delta !== 0 && (
-                      <span className="ml-auto text-[11.5px] font-semibold tnum" style={{ color: delta > 0 ? b.color : "var(--fg-3)" }}>
+                      <span className="ml-auto font-mono text-[12px] font-medium tnum" style={{ color: delta > 0 ? DTONE[b.d].fg : "var(--muted)" }}>
                         {delta > 0 ? "+" : ""}
                         {delta}
                       </span>
@@ -176,25 +235,20 @@ export function PoliciesClient({ initial }: { initial: PoliciesData }) {
               );
             })}
           </div>
-          {draft && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px] text-fg-3">
-              <span>Replaying the last 24h against the draft. Publishing creates v15 in the ledger as policy.publish and needs a second Risk Officer.</span>
-              <button className="btn btn-sm ml-auto" onClick={() => toast({ title: "Draft saved locally", body: "v15 is a client-side draft in this prototype — not published to the PDP.", tone: "warn" })}>
-                Request review
-              </button>
-            </div>
-          )}
-          <p className="mt-3 text-[11.5px] text-fg-4">Reads follow P-02/P-04/P-05 regardless of band; grievances (P-03) are never blocked. Thresholds apply to write tools.</p>
+          <p className="mt-4 flex items-start gap-2 text-[12px] leading-4 text-[var(--muted)]">
+            <MIcon name="info" size={16} className="flex-none" />
+            Reads follow P-02/P-04/P-05 regardless of band; grievances (P-03) are never blocked. Thresholds apply to write tools.
+          </p>
         </Card>
 
-        <Card title="Version history" sub="signed & ledgered on publish" bodyClass="px-4 py-3">
+        <Card title="Version history" sub="Signed and ledgered on publish" icon="history">
           <ol className="flex flex-col">
             {draft && (
               <VersionItem
                 v="v15"
                 status="draft"
                 meta="Draft · not published · you"
-                changes={[`STEP-UP ≥ ${t.step}`, `ESCALATE ≥ ${t.esc}`, `BLOCK ≥ ${t.block}`].filter((_, i) => [t.step !== 40, t.esc !== 70, t.block !== 90][i]).concat(t.step === 40 && t.esc === 70 && t.block === 90 ? ["No threshold changes yet — drag a slider"] : [])}
+                changes={[`Step-up ≥ ${t.step}`, `Escalate ≥ ${t.esc}`, `Block ≥ ${t.block}`].filter((_, i) => [t.step !== 40, t.esc !== 70, t.block !== 90][i]).concat(unchanged ? ["No threshold changes yet · drag a slider"] : [])}
               />
             )}
             {data.versions.map((v, i) => (
@@ -204,51 +258,50 @@ export function PoliciesClient({ initial }: { initial: PoliciesData }) {
         </Card>
       </div>
 
-      <Card className="mt-4" title="Rules" sub={`${data.rules.length} rules · evaluated in order, most restrictive wins`} bodyClass="p-0">
-        <div className="tbl-wrap max-h-[560px]">
+      <Card className="mt-4" title="Rules" sub={`${data.rules.length} rules · evaluated in order, most restrictive wins`} icon="rule" bodyClass="pb-2">
+        <div className="tbl-wrap max-h-[600px]">
           <table className="tbl">
             <thead>
               <tr>
-                <th>ID</th>
-                <th>Rule</th>
+                <th className="!pl-6">Rule</th>
                 <th>Decision</th>
                 <th>Scope</th>
                 <th>Mapping</th>
-                <th className="text-right">Hits · 24h</th>
-                <th className="w-[120px]">Trend</th>
+                <th className="text-right">Hits · 24 h</th>
+                <th className="!pr-6">Trend</th>
               </tr>
             </thead>
             <tbody>
               {data.rules.map((r) => (
                 <tr key={r.id}>
-                  <td className="mono text-[11.5px] text-fg-3">{r.id}</td>
-                  <td className="max-w-[480px]">
-                    <div className="truncate font-medium text-fg">{r.name}</div>
-                    <div className="mono truncate text-[11px] text-fg-4" title={r.when}>
+                  <td className="max-w-[460px] !py-2.5 !pl-6">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[12px] text-[var(--muted)]">{r.id}</span>
+                      <span className="truncate font-medium text-[var(--on-surface)]">{r.name}</span>
+                    </div>
+                    <div className="mt-0.5 truncate font-mono text-[12px] leading-4 text-[var(--muted)]" title={r.when}>
                       when {r.when}
                     </div>
                   </td>
                   <td>
                     <DecisionBadge d={r.decision} />
                   </td>
-                  <td className="mono text-[11.5px] text-fg-3">{r.scope}</td>
+                  <td className="font-mono text-[12px] text-[var(--on-surface-var)]">{r.scope}</td>
                   <td>
                     <div className="flex gap-1">
                       {r.owasp && (
-                        <span className="tag mono" title={OWASP_2025[r.owasp]}>
+                        <Tag mono tone="primary" title={OWASP_2025[r.owasp]}>
                           {r.owasp}
-                        </span>
+                        </Tag>
                       )}
                       {r.regulation.map((x) => (
-                        <span key={x} className="tag">
-                          {x}
-                        </span>
+                        <Tag key={x}>{x}</Tag>
                       ))}
                     </div>
                   </td>
-                  <td className="text-right font-medium text-fg tnum">{fmtNum(r.hits24h)}</td>
-                  <td>
-                    <Sparkline data={r.trend} color={DECISION_META[r.decision].color} height={22} width={110} />
+                  <td className="text-right font-mono text-[13px] font-medium text-[var(--on-surface)] tnum">{fmtNum(r.hits24h)}</td>
+                  <td className="!pr-6">
+                    <Sparkline data={r.trend} color={DTONE[r.decision].strong} height={24} width={104} />
                   </td>
                 </tr>
               ))}
@@ -257,67 +310,88 @@ export function PoliciesClient({ initial }: { initial: PoliciesData }) {
         </div>
       </Card>
 
-      <Card className="mt-4" title="Tool permissions" sub="default decision before risk overrides" bodyClass="p-0">
-          <div className="tbl-wrap">
-            <table className="tbl">
-              <thead>
-                <tr>
-                  <th>Tool</th>
-                  <th>Type</th>
-                  <th>Default</th>
-                  <th>Read-back</th>
-                  <th>Step-up</th>
-                  <th>Override</th>
+      <Card
+        className="mt-4"
+        title="Tool permissions"
+        sub="Default decision before risk overrides"
+        icon="admin_panel_settings"
+        bodyClass="pb-2"
+        actions={<ChartLegend items={[{ label: "Read tool", color: "var(--outline)" }, { label: "Write tool", color: "var(--g-yellow)" }]} />}
+      >
+        <div className="tbl-wrap">
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th className="!pl-6">Tool</th>
+                <th>Type</th>
+                <th>Default</th>
+                <th className="text-center">Read-back</th>
+                <th>Step-up</th>
+                <th className="!pr-6">Override</th>
+              </tr>
+            </thead>
+            <tbody>
+              {TOOLS.map((x) => (
+                <tr key={x.name}>
+                  <td className="!py-2.5 !pl-6">
+                    <div className="font-mono text-[13px] font-medium text-[var(--on-surface)]">{x.name}</div>
+                    <div className="text-[12px] leading-4 text-[var(--muted)]">
+                      {x.agent} · {x.rules.join(", ")}
+                    </div>
+                  </td>
+                  <td>
+                    <Tag tone={x.kind === "write" ? "warning" : "neutral"}>{x.kind === "write" ? "Write" : "Read"}</Tag>
+                  </td>
+                  <td>
+                    <DecisionBadge d={x.def} />
+                  </td>
+                  <td className="text-center">{x.readback ? <MIcon name="check_circle" size={20} fill className="text-[var(--success)]" title="Spoken read-back required" /> : <span className="text-[var(--faint)]">—</span>}</td>
+                  <td className="max-w-[260px] truncate text-[14px] text-[var(--on-surface)]" title={x.stepUp}>
+                    {x.stepUp}
+                  </td>
+                  <td className="max-w-[280px] truncate !pr-6 text-[14px] text-[var(--muted)]" title={x.escalate}>
+                    {x.escalate}
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {TOOLS.map((x) => (
-                  <tr key={x.name}>
-                    <td>
-                      <div className="mono text-[12px] font-medium text-fg">{x.name}</div>
-                      <div className="text-[11px] text-fg-4">
-                        {x.agent} · {x.rules.join(", ")}
-                      </div>
-                    </td>
-                    <td>
-                      <span className={cn("tag", x.kind === "write" && "!text-escalate")}>{x.kind}</span>
-                    </td>
-                    <td>
-                      <DecisionBadge d={x.def} size="sm" />
-                    </td>
-                    <td>{x.readback ? <IconCheck size={14} className="text-allow" /> : <span className="text-fg-4">—</span>}</td>
-                    <td className="text-[12px]">{x.stepUp}</td>
-                    <td className="text-[12px] text-fg-3" title={x.escalate}>
-                      {x.escalate}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </Card>
 
       <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-        <Card title="PII classes" sub="masked before speech, logs and analytics" bodyClass="p-0">
+        <Card title="PII classes" sub="Masked before speech, logs and analytics" icon="visibility_off" bodyClass="pb-2">
           <div className="tbl-wrap">
             <table className="tbl">
               <thead>
                 <tr>
-                  <th>Class</th>
+                  <th className="!pl-6">Class</th>
                   <th>Masked as</th>
                   <th>Spoken</th>
-                  <th>Detector</th>
+                  <th className="!pr-6">Detector</th>
                 </tr>
               </thead>
               <tbody>
                 {data.pii.map((p) => (
                   <tr key={p.type}>
-                    <td className="mono text-[11.5px] font-semibold text-redact">{p.type}</td>
-                    <td className="mono text-[11.5px] text-fg">{p.example}</td>
-                    <td>
-                      <span className={cn("tag", p.spoken === "never" && "!text-block")}>{p.spoken}</span>
+                    <td className="!pl-6">
+                      <Tag mono tone="primary">
+                        {p.type}
+                      </Tag>
                     </td>
-                    <td className="max-w-[190px] truncate text-[12px] text-fg-3" title={p.detector}>
+                    <td className="font-mono text-[13px] text-[var(--on-surface)]">{p.example}</td>
+                    <td>
+                      {p.spoken === "never" ? (
+                        <StatusChip tone="error" icon="block" size="sm">
+                          Never
+                        </StatusChip>
+                      ) : (
+                        <StatusChip tone="neutral" size="sm">
+                          {p.spoken[0].toUpperCase() + p.spoken.slice(1)}
+                        </StatusChip>
+                      )}
+                    </td>
+                    <td className="max-w-[220px] truncate !pr-6 text-[14px] text-[var(--muted)]" title={p.detector}>
                       {p.detector}
                     </td>
                   </tr>
@@ -326,85 +400,92 @@ export function PoliciesClient({ initial }: { initial: PoliciesData }) {
             </table>
           </div>
         </Card>
-        <Card title="Retention & erasure" sub="DPDP §8(7) — erase when purpose is served">
-          <ul className="flex flex-col gap-3">
+        <Card title="Retention and erasure" sub="DPDP §8(7) · erase when purpose is served" icon="auto_delete">
+          <ul className="flex flex-col gap-5">
             {RETENTION.map((r) => (
               <li key={r.what}>
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="text-[12.5px] font-medium text-fg">{r.what}</span>
-                  <span className="text-[12.5px] font-semibold text-fg tnum">{r.days >= 365 ? `${Math.round(r.days / 365)} ${r.days >= 730 ? "years" : "year"}` : `${r.days} days`}</span>
+                  <span className="text-[14px] font-medium text-[var(--on-surface)]">{r.what}</span>
+                  <span className="font-mono text-[13px] font-medium text-[var(--on-surface)] tnum">{r.days >= 365 ? `${Math.round(r.days / 365)} ${r.days >= 730 ? "years" : "year"}` : `${r.days} days`}</span>
                 </div>
-                <div className="bar mt-1.5">
-                  <span style={{ width: `${(Math.log(r.days) / Math.log(2920)) * 100}%`, background: r.days > 400 ? "var(--redact)" : "var(--fg-4)" }} />
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--surface-1)]">
+                  <span className="block h-full rounded-full" style={{ width: `${(Math.log(r.days) / Math.log(2920)) * 100}%`, background: r.days > 400 ? "var(--g-blue)" : "var(--outline)" }} />
                 </div>
-                <div className="mt-1 flex justify-between text-[11px] text-fg-4">
-                  <span>{r.where}</span>
-                  <span>{r.basis}</span>
+                <div className="mt-1.5 flex justify-between gap-3 text-[12px] leading-4 text-[var(--muted)]">
+                  <span className="truncate">{r.where}</span>
+                  <span className="flex-none">{r.basis}</span>
                 </div>
               </li>
             ))}
           </ul>
-          <div className="mt-4 grid grid-cols-2 gap-2">
-            <div className="rounded-[8px] border border-border bg-surface-2 px-3 py-2">
-              <div className="label">Consent withdrawal</div>
-              <div className="text-[13px] font-semibold text-fg">Erasure ≤ 72 h</div>
-              <div className="text-[11px] text-fg-4">{data.consentWithdrawn24h} withdrawals · 24h · DPDP §6(4)</div>
+          <div className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-[16px] bg-[var(--outline-var)]">
+            <div className="bg-[var(--surface-1)] px-4 py-3">
+              <div className="text-[12px] font-medium text-[var(--muted)]">Consent withdrawal</div>
+              <div className="mt-1 text-[14px] font-medium text-[var(--on-surface)]">Erasure ≤ 72 h</div>
+              <div className="text-[12px] leading-4 text-[var(--muted)]">{data.consentWithdrawn24h} withdrawals · 24 h · DPDP §6(4)</div>
             </div>
-            <div className="rounded-[8px] border border-border bg-surface-2 px-3 py-2">
-              <div className="label">Minor caller</div>
-              <div className="text-[13px] font-semibold text-fg">No profiling</div>
-              <div className="text-[11px] text-fg-4">P-14 · DPDP §9(3)</div>
+            <div className="bg-[var(--surface-1)] px-4 py-3">
+              <div className="text-[12px] font-medium text-[var(--muted)]">Minor caller</div>
+              <div className="mt-1 text-[14px] font-medium text-[var(--on-surface)]">No profiling</div>
+              <div className="text-[12px] leading-4 text-[var(--muted)]">P-14 · DPDP §9(3)</div>
             </div>
           </div>
-          <div className="mt-3 flex items-center gap-2 text-[11.5px] text-fg-3">
-            <IconLock size={13} />
+          <div className="mt-4 flex items-start gap-2 text-[12px] leading-4 text-[var(--muted)]">
+            <MIcon name="lock" size={16} className="flex-none" />
             Last purge run ledgered as retention.purge{data.purges24h ? ` · ${data.purges24h} run(s) in 24h` : ""} · 412 audio files, 37 transcripts
           </div>
         </Card>
       </div>
 
-      <Card className="mt-4" title="Control mapping" sub={`${totals.impl} implemented · ${data.controls.filter((c) => c.status === "partial").length} partial · evidence = ledger events (7 d)`} bodyClass="p-0">
+      <Card
+        className="mt-4"
+        title="Control mapping"
+        sub={`${totals.impl} implemented · ${data.controls.filter((c) => c.status === "partial").length} partial · evidence = ledger events (7 d)`}
+        icon="verified_user"
+        iconTone="success"
+        bodyClass="px-6 pb-6 pt-2"
+        actions={
+          <ChartLegend
+            items={[
+              { label: "Implemented", color: "var(--g-green)" },
+              { label: "Partial", color: "var(--g-yellow)" },
+              { label: "Gap", color: "var(--g-red)" },
+            ]}
+          />
+        }
+      >
         <ControlMap controls={data.controls} />
       </Card>
     </>
   );
 }
 
-function Kpi({ label, value, foot, tone }: { label: string; value: React.ReactNode; foot?: string; tone?: string }) {
-  return (
-    <div className="card px-4 py-3">
-      <div className="label">{label}</div>
-      <div className="mt-1 text-[22px] font-semibold tracking-[-0.02em] tnum" style={{ color: tone ?? "var(--fg)" }}>
-        {value}
-      </div>
-      {foot && <div className="mt-0.5 truncate text-[11.5px] text-fg-4">{foot}</div>}
-    </div>
-  );
-}
-
-function ThresholdScale({ t }: { t: { step: number; esc: number; block: number } }) {
+function ThresholdScale({ t, draft }: { t: { step: number; esc: number; block: number }; draft: boolean }) {
   const segs = [
-    { d: "ALLOW" as Decision, from: 0, to: t.step, color: "var(--allow)" },
-    { d: "STEP_UP" as Decision, from: t.step, to: t.esc, color: "var(--stepup)" },
-    { d: "ESCALATE" as Decision, from: t.esc, to: t.block, color: "var(--escalate)" },
-    { d: "BLOCK" as Decision, from: t.block, to: 100, color: "var(--block)" },
+    { d: "ALLOW" as Decision, from: 0, to: t.step },
+    { d: "STEP_UP" as Decision, from: t.step, to: t.esc },
+    { d: "ESCALATE" as Decision, from: t.esc, to: t.block },
+    { d: "BLOCK" as Decision, from: t.block, to: 100 },
   ];
+  const label: Record<Decision, string> = { ALLOW: "Allow", REDACT: "Redact", STEP_UP: "Step-up", ESCALATE: "Escalate", BLOCK: "Block" };
   return (
-    <div className="mt-3">
-      <div className="relative flex h-[30px] overflow-hidden rounded-[7px]">
+    <div className="mt-5">
+      <div className={cn("relative flex h-10 gap-[3px] overflow-hidden rounded-[12px]", draft && "outline-2 outline-offset-2 outline-dashed outline-[var(--warning)]")}>
         {segs.map((s) => (
           <div
             key={s.d}
-            className="flex items-center justify-center text-[10.5px] font-semibold tracking-wide transition-[width] duration-300"
-            style={{ width: `${s.to - s.from}%`, background: `color-mix(in srgb, ${s.color} 18%, var(--surface-2))`, color: s.color, borderRight: "1px solid var(--surface)" }}
+            className="flex min-w-0 items-center justify-center gap-1.5 text-[12px] font-medium transition-[width] duration-300 ease-[cubic-bezier(.2,0,0,1)]"
+            style={{ width: `${s.to - s.from}%`, background: DTONE[s.d].bg, color: DTONE[s.d].fg }}
+            title={`${label[s.d]}: risk ${s.from}–${s.to}`}
           >
-            {s.to - s.from >= 9 ? s.d.replace("_", "-") : ""}
+            {s.to - s.from >= 14 && <span className="h-2 w-2 flex-none rounded-full" style={{ background: DTONE[s.d].strong }} />}
+            {s.to - s.from >= 6 ? <span className="truncate">{label[s.d]}</span> : <span className="h-2 w-2 flex-none rounded-full" style={{ background: DTONE[s.d].strong }} />}
           </div>
         ))}
       </div>
-      <div className="relative mt-1 h-4">
+      <div className="relative mt-1.5 h-4">
         {[0, t.step, t.esc, t.block, 100].map((v, i) => (
-          <span key={i} className="absolute -translate-x-1/2 text-[10.5px] text-fg-4 tnum" style={{ left: `${v}%`, transform: i === 0 ? "none" : i === 4 ? "translateX(-100%)" : undefined }}>
+          <span key={i} className="absolute font-mono text-[11px] text-[var(--muted)] tnum" style={{ left: `${v}%`, transform: i === 0 ? "none" : i === 4 ? "translateX(-100%)" : "translateX(-50%)" }}>
             {v}
           </span>
         ))}
@@ -415,36 +496,43 @@ function ThresholdScale({ t }: { t: { step: number; esc: number; block: number }
 
 function Slider({ label, value, min, max, color, onChange }: { label: string; value: number; min: number; max: number; color: string; onChange: (v: number) => void }) {
   return (
-    <label className="flex flex-col gap-1.5">
-      <span className="flex items-center justify-between text-[11.5px] text-fg-3">
+    <label className="flex flex-col gap-2">
+      <span className="flex items-center justify-between text-[12px] font-medium text-[var(--on-surface-var)]">
         {label}
-        <span className="font-semibold tnum" style={{ color }}>
+        <span className="inline-flex h-6 min-w-[36px] items-center justify-center rounded-[8px] bg-[var(--surface)] px-2 font-mono text-[13px] tnum" style={{ color }}>
           {value}
         </span>
       </span>
-      <input type="range" min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} style={{ accentColor: color }} aria-label={label} />
+      <input type="range" min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} style={{ accentColor: color }} aria-label={label} className="w-full" />
     </label>
   );
 }
 
 function VersionItem({ v, status, meta, changes, last }: { v: string; status: "active" | "superseded" | "draft"; meta: string; changes: string[]; last?: boolean }) {
-  const color = status === "active" ? "var(--allow)" : status === "draft" ? "var(--escalate)" : "var(--fg-4)";
+  const tone: Tone = status === "active" ? "success" : status === "draft" ? "warning" : "neutral";
   return (
-    <li className="relative flex gap-3">
-      <div className="flex w-4 flex-none flex-col items-center pt-1">
-        <span className="z-[1] h-2.5 w-2.5 rounded-full ring-4 ring-[var(--surface)]" style={{ background: color, outline: status === "draft" ? "1px dashed var(--escalate)" : undefined }} />
-        {!last && <span className="mt-1 w-px flex-1 bg-border" />}
+    <li className="relative flex gap-4">
+      <div className="flex w-6 flex-none flex-col items-center">
+        <span
+          className={cn("z-[1] grid h-6 w-6 place-items-center rounded-full", status === "draft" && "outline-1 outline-dashed outline-[var(--warning)]")}
+          style={{ background: status === "active" ? "var(--success-c)" : status === "draft" ? "var(--warning-c)" : "var(--surface-1)", color: status === "active" ? "var(--success)" : status === "draft" ? "var(--warning)" : "var(--muted)" }}
+        >
+          <MIcon name={status === "active" ? "check" : status === "draft" ? "edit_note" : "history"} size={14} />
+        </span>
+        {!last && <span className="my-1 w-0.5 flex-1 rounded-full bg-[var(--outline-var)]" />}
       </div>
-      <div className={cn("min-w-0 flex-1", last ? "pb-1" : "pb-4")}>
+      <div className={cn("min-w-0 flex-1", last ? "pb-1" : "pb-5")}>
         <div className="flex items-center gap-2">
-          <span className="mono text-[13px] font-semibold text-fg">{v}</span>
-          <span className={cn("badge !h-[18px] !text-[10px]", status === "active" ? "d-allow" : status === "draft" ? "d-escalate" : "s-low")}>{status === "draft" ? "draft — not published" : status}</span>
+          <span className="font-mono text-[14px] font-medium text-[var(--on-surface)]">{v}</span>
+          <StatusChip tone={tone} size="sm">
+            {status === "draft" ? "Draft · not published" : status === "active" ? "Active" : "Superseded"}
+          </StatusChip>
         </div>
-        <div className="mt-0.5 text-[11.5px] text-fg-4">{meta}</div>
-        <ul className="mt-1.5 flex flex-col gap-1">
+        <div className="mt-0.5 text-[12px] leading-4 text-[var(--muted)]">{meta}</div>
+        <ul className="mt-2 flex flex-col gap-1">
           {changes.map((c) => (
-            <li key={c} className="flex gap-2 text-[12px] text-fg-2">
-              <span className="text-fg-4">–</span>
+            <li key={c} className="flex gap-2 text-[14px] leading-5 text-[var(--on-surface-var)]">
+              <span className="mt-2 h-1 w-1 flex-none rounded-full bg-[var(--outline)]" />
               {c}
             </li>
           ))}
@@ -457,31 +545,31 @@ function VersionItem({ v, status, meta, changes, last }: { v: string; status: "a
 function ControlMap({ controls }: { controls: Control[] }) {
   const groups = ["DPDP Act 2023", "RBI FREE-AI", "ISO/IEC 42001", "OWASP LLM 2025"] as const;
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2">
-      {groups.map((g, gi) => {
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      {groups.map((g) => {
         const cs = controls.filter((c) => c.framework === g);
         const impl = cs.filter((c) => c.status === "implemented").length;
         return (
-          <div key={g} className={cn("border-border-subtle px-4 py-3", gi % 2 === 0 && "md:border-r", gi < 2 && "border-b")}>
-            <div className="mb-2 flex items-center gap-2">
-              <span className="text-[12.5px] font-semibold text-fg">{g}</span>
-              <span className="ml-auto text-[11px] text-fg-4 tnum">
+          <div key={g} className="rounded-[16px] bg-[var(--surface-1)] px-4 py-3">
+            <div className="mb-2 flex items-center gap-3">
+              <span className="text-[14px] font-medium text-[var(--on-surface)]">{g}</span>
+              <span className="ml-auto font-mono text-[12px] text-[var(--muted)] tnum">
                 {impl}/{cs.length}
               </span>
-              <span className="bar w-14">
-                <span style={{ width: `${(impl / cs.length) * 100}%`, background: impl === cs.length ? "var(--allow)" : "var(--escalate)" }} />
+              <span className="h-1.5 w-16 overflow-hidden rounded-full bg-[var(--surface-2x)]">
+                <span className="block h-full rounded-full" style={{ width: `${(impl / Math.max(1, cs.length)) * 100}%`, background: impl === cs.length ? "var(--g-green)" : "var(--g-yellow)" }} />
               </span>
             </div>
             <ul className="flex flex-col">
               {cs.map((c) => (
-                <li key={c.id} className="flex items-center gap-2.5 py-1.5" title={c.mechanism}>
-                  <span className="h-1.5 w-1.5 flex-none rounded-full" style={{ background: c.status === "implemented" ? "var(--allow)" : c.status === "partial" ? "var(--escalate)" : "var(--block)" }} />
-                  <span className={cn("mono flex-none text-[11px] text-fg-3", c.framework === "RBI FREE-AI" ? "w-[76px]" : "w-[52px]")}>{c.ref}</span>
+                <li key={c.id} className="flex items-center gap-3 border-t border-[var(--outline-var)] py-2 first:border-t-0" title={c.mechanism}>
+                  <span className="h-2 w-2 flex-none rounded-full" style={{ background: c.status === "implemented" ? "var(--g-green)" : c.status === "partial" ? "var(--g-yellow)" : "var(--g-red)" }} title={c.status} />
+                  <span className={cn("flex-none font-mono text-[12px] text-[var(--muted)]", c.framework === "RBI FREE-AI" ? "w-[80px]" : "w-[56px]")}>{c.ref}</span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[12px] text-fg-2">{c.title}</span>
-                    <span className="block truncate text-[11px] text-fg-4">{c.mechanism}</span>
+                    <span className="block truncate text-[14px] leading-5 text-[var(--on-surface)]">{c.title}</span>
+                    <span className="block truncate text-[12px] leading-4 text-[var(--muted)]">{c.mechanism}</span>
                   </span>
-                  <span className={cn("text-[11px] tnum", c.evidence ? "text-fg-3" : "text-fg-4")} title="Supporting ledger events, last 24h">
+                  <span className={cn("font-mono text-[12px] tnum", c.evidence ? "text-[var(--on-surface-var)]" : "text-[var(--faint)]")} title="Supporting ledger events">
                     {fmtNum(c.evidence)}
                   </span>
                 </li>

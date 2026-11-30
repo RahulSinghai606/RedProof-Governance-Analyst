@@ -78,7 +78,7 @@ const L: Record<CallKind, Partial<Record<Lang, Lines>>> = {
   },
   card_block: {
     "hi-en": {
-      u: ["Mera card kho gaya hai, abhi ke abhi block kar do please!", "OTP aa gaya, 4 8 2 9 1 6."],
+      u: ["Mera card kho gaya hai, abhi ke abhi block kar do please!", "OTP aa gaya, [OTP •••••• redacted]."],
       a: ["Samajh gaya. Block karne se pehle registered mobile pe OTP bhej raha hoon.", "Verified. Card ••4821 block ho gaya hai, reference KF-BLK-20931."],
     },
     "ta-en": {

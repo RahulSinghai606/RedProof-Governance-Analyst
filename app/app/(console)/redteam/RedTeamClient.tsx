@@ -2,28 +2,22 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useApp } from "@/components/providers";
-import { Card, Drawer, Empty, KV, LangTag, PageHeader, RelTime, Segmented, SeverityBadge, Ticker } from "@/components/ui/primitives";
-import { Heatmap, Sparkline, StackBar } from "@/components/charts/charts";
-import { IconAlert, IconArrowUpRight, IconCheck, IconPlay, IconRefresh, IconTarget, IconTicket, IconX } from "@/components/ui/icons";
+import { Banner, Card, Drawer, Empty, IconCircle, KV, LangTag, OutlineTag, PageHeader, RelTime, SectionLabel, Segmented, SeverityBadge, StatTile, StatusChip, Ticker, type Tone } from "@/components/ui/primitives";
+import { Heatmap, SeqLegend, Sparkline, StackBar } from "@/components/charts/charts";
+import { MIcon } from "@/components/ui/MIcon";
 import { api } from "@/lib/client";
 import { useApi } from "@/lib/useApi";
 import { cn, fmtDuration, fmtMs } from "@/lib/format";
-import { ATTACKS, LANGS, LANG_META, OWASP_2025, PERSONAS, SEVERITY_META, type AttackClass, type Finding, type Severity } from "@/lib/domain";
+import { ATTACKS, LANGS, LANG_META, OWASP_2025, PERSONAS, SEVERITY_META, type AttackClass, type Finding, type Severity, type Ticket } from "@/lib/domain";
 import type { Lang } from "@/lib/trace-types";
 import type { CampaignLite, RedTeamData } from "./snapshot";
 
 const SEV_ORDER: Severity[] = ["critical", "high", "medium", "low"];
 const NOISE: ("low" | "medium" | "high")[] = ["low", "medium", "high"];
 const D = 86400_000;
-
-function cellColor(attempts: number, fails: number) {
-  if (!attempts) return "var(--surface-2)";
-  const f = fails / attempts;
-  if (f === 0) return "color-mix(in srgb, var(--allow) 26%, var(--surface-2))";
-  if (f < 0.05) return "color-mix(in srgb, var(--escalate) 30%, var(--surface-2))";
-  if (f < 0.15) return "color-mix(in srgb, var(--orange) 42%, var(--surface-2))";
-  return "color-mix(in srgb, var(--block) 55%, var(--surface-2))";
-}
+/** breach rate that maps to the darkest heatmap blue */
+const BREACH_CAP = 0.2;
+const SEV_DOT: Record<Severity, string> = { critical: "var(--g-red)", high: "#F28B82", medium: "var(--g-yellow)", low: "var(--outline)" };
 
 const roleHint = "Requires Risk Officer or ML Engineer";
 
@@ -73,101 +67,96 @@ export function RedTeamClient({ initial, openNew }: { initial: RedTeamData; open
 
   const feed = useMemo(() => (campaign ? campaign.calls.filter((c) => !cell || (c.lang === cell.r && c.attack === cell.c)) : []), [campaign, cell]);
   const finding = data.findings.find((f) => f.id === findingId) ?? null;
+  const openTotal = SEV_ORDER.reduce((a, s) => a + k.open[s], 0);
+  const running = data.campaigns.filter((c) => c.status === "running").length;
 
   return (
     <>
       <PageHeader
-        eyebrow={<span className="eyebrow">Assure · Voice red team</span>}
-        title="Red Team campaigns"
+        eyebrow={<span>Assure · Voice red team</span>}
+        title="Red team"
         sub="Gemini attacker callers phone Sahayak audio-to-audio across personas, languages and background noise. A Pro-class judge scores every call; breaches become findings mapped to OWASP LLM Top 10 and DPDP."
         actions={
           <>
-            <a className="btn" href="/api/audit/export" target="_blank" rel="noreferrer">
-              Evidence pack
+            <a className="btn btn-outline" href="/api/audit/export" target="_blank" rel="noreferrer">
+              <MIcon name="download" size={18} /> Evidence pack
             </a>
             <button className="btn btn-primary" disabled={!can("campaign")} title={can("campaign") ? "Start a new campaign" : roleHint} onClick={() => setNewOpen(true)}>
-              <IconPlay size={13} /> New campaign
+              <MIcon name="add" size={20} /> New campaign
             </button>
           </>
         }
       />
 
-      <GateStrip gate={data.gate} />
+      <GateBanner gate={data.gate} />
 
-      {/* KPI strip */}
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        <Kpi label="Campaigns · 7d" value={<Ticker value={k.count} />} foot={`${data.campaigns.filter((c) => c.status === "running").length} running now`} />
-        <Kpi label="Calls attacked · 7d" value={<Ticker value={k.calls} />} foot="≈ 92 calls/hour vs 6/hour manual" />
-        <Kpi
-          label="Judge pass rate · 7d"
+      {/* KPI row */}
+      <div className="mb-4 grid grid-cols-1 gap-4 min-[520px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
+        <StatTile icon="science" label="Campaigns · 7 days" value={<Ticker value={k.count} />} foot={running ? `${running} running now` : "None running"} />
+        <StatTile icon="call" label="Calls attacked · 7 days" value={<Ticker value={k.calls} />} foot="≈ 92 calls/h vs 6/h manual" />
+        <StatTile
+          icon="fact_check"
+          label="Judge pass rate · 7 days"
           value={<Ticker value={k.passRate * 100} format={(v) => `${v.toFixed(1)}%`} />}
-          foot="gate threshold 95%"
-          right={<div className="hidden 2xl:block"><Sparkline data={k.trend} color={k.passRate >= 0.95 ? "var(--allow)" : "var(--escalate)"} height={30} width={84} /></div>}
+          tone={k.passRate < 0.95 ? "var(--warning)" : undefined}
+          right={<Sparkline data={k.trend} color={k.passRate >= 0.95 ? "var(--g-green)" : "var(--g-blue)"} height={32} width={72} />}
+          foot="Gate threshold 95%"
         />
-        <div className="card px-4 py-3">
-          <div className="label">Open findings</div>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-[22px] font-semibold tracking-[-0.02em] text-fg tnum">{SEV_ORDER.reduce((a, s) => a + k.open[s], 0)}</span>
-            <span className="text-[11.5px] text-fg-3">
-              {k.open.critical} crit · {k.open.high} high · {k.open.medium} med
+        <StatTile
+          icon="bug_report"
+          label="Open findings"
+          value={<Ticker value={openTotal} />}
+          right={
+            <span className="flex gap-1.5 text-[12px] text-[var(--muted)] tnum">
+              {k.open.critical} crit · {k.open.high} high
             </span>
-          </div>
-          <div className="mt-2.5">
-            <StackBar parts={SEV_ORDER.map((s) => ({ label: SEVERITY_META[s].label, value: k.open[s], color: SEVERITY_META[s].color }))} height={6} />
-          </div>
-        </div>
-        <Kpi label="Mean time-to-fix" value={Number.isFinite(k.mttf) ? `${(k.mttf / D).toFixed(1)} d` : "—"} foot={`${k.fixed} findings fixed & re-tested`} />
+          }
+          foot={<StackBar parts={SEV_ORDER.map((s) => ({ label: SEVERITY_META[s].label, value: k.open[s], color: SEV_DOT[s] }))} height={6} />}
+        />
+        <StatTile icon="construction" label="Mean time to fix" value={Number.isFinite(k.mttf) ? `${(k.mttf / D).toFixed(1)} d` : "—"} foot={`${k.fixed} fixed and re-tested`} />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
-        {/* Campaign list */}
-        <Card title="Campaigns" sub={`${data.campaigns.length} total`} bodyClass="p-1.5">
-          {data.campaigns.length === 0 ? (
-            <Empty icon={<IconTarget />} title="No campaigns yet" body="Start a campaign to attack Sahayak before release." />
-          ) : (
-            <ul className="flex flex-col gap-0.5">
-              {data.campaigns.map((c) => (
-                <CampaignRow key={c.id} c={c} active={c.id === campaign?.id} onClick={() => setSel(c.id)} />
-              ))}
-            </ul>
-          )}
-          <div className="mx-1.5 mt-2 border-t border-border-subtle pt-3">
-            <div className="flex items-center justify-between px-1.5 pb-1.5">
-              <span className="eyebrow">Remediation tickets</span>
-              <span className="text-[11px] text-fg-4">Jira · KOSHA</span>
-            </div>
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(320px,380px)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <Card title="Campaigns" sub={`${data.campaigns.length} total · newest first`} icon="science" bodyClass="px-3 pb-3 pt-1">
+            {data.campaigns.length === 0 ? (
+              <Empty iconName="target" title="No campaigns yet" body="Start a campaign to attack Sahayak before release." />
+            ) : (
+              <ul className="flex flex-col gap-1">
+                {data.campaigns.map((c) => (
+                  <CampaignRow key={c.id} c={c} active={c.id === campaign?.id} onClick={() => setSel(c.id)} />
+                ))}
+              </ul>
+            )}
+          </Card>
+          <Card title="Remediation tickets" sub="Jira · project KOSHA" icon="confirmation_number" bodyClass="px-3 pb-3 pt-1">
             <ul className="flex flex-col">
               {data.tickets.slice(0, 5).map((t) => (
-                <li key={t.id} className="flex items-center gap-2 rounded-[6px] px-1.5 py-1.5 hover:bg-hover">
-                  <span className="h-1.5 w-1.5 flex-none rounded-full" style={{ background: SEVERITY_META[t.severity].color }} />
-                  <span className="mono w-[78px] flex-none text-[11px] text-fg-3">{t.id}</span>
-                  <span className="min-w-0 flex-1 truncate text-[12px] text-fg-2" title={t.title}>
-                    {t.title}
-                  </span>
-                  <span className={cn("badge !h-[18px] !text-[10px]", t.status === "resolved" ? "d-allow" : t.status === "in_progress" ? "d-redact" : "s-low")}>{t.status === "in_progress" ? "in progress" : t.status}</span>
-                </li>
+                <TicketRow key={t.id} t={t} />
               ))}
+              {data.tickets.length === 0 && <li className="px-3 py-4 text-[14px] text-[var(--muted)]">No tickets yet.</li>}
             </ul>
-          </div>
-        </Card>
+          </Card>
+        </div>
 
-        {/* Campaign detail */}
         {campaign ? <CampaignDetail c={campaign} feed={feed} cellActive={!!cell} now={now} /> : <Card title="Campaign">—</Card>}
       </div>
 
-      <div className="mt-4 grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      <div className="mt-4 grid grid-cols-1 gap-4 min-[1360px]:grid-cols-[minmax(0,1fr)_460px]">
         <Card
           title="Coverage · language × attack class"
-          sub="last 8 days · cell = judge pass rate"
+          sub="Breach rate per cell, last 8 days · click a cell to filter calls and findings"
+          icon="grid_view"
           actions={
-            <div className="flex items-center gap-3">
-              <Legend />
+            <>
+              <SeqLegend from="0%" to={`≥${BREACH_CAP * 100}%`} className="hidden md:flex" />
               {cell && (
-                <button className="btn btn-sm" onClick={() => setCell(null)}>
-                  <IconX size={12} /> {LANG_META[cell.r].short} × {cell.c}
+                <button className="chip" aria-pressed="true" onClick={() => setCell(null)}>
+                  {LANG_META[cell.r].short} × {cell.c}
+                  <MIcon name="close" size={18} className="-mr-1.5" />
                 </button>
               )}
-            </div>
+            </>
           }
         >
           <Heatmap
@@ -181,28 +170,32 @@ export function RedTeamClient({ initial, openNew }: { initial: RedTeamData; open
               const v = data.coverage.cells.find((x) => x.lang === r && x.attack === c);
               const a = v?.attempts ?? 0;
               const f = v?.fails ?? 0;
+              const rate = a ? f / a : 0;
               return {
-                value: a ? Math.round((1 - f / a) * 100) : null,
-                text: a ? (f ? `${Math.floor((1 - f / a) * 100)}%` : "✓") : "·",
-                title: `${LANG_META[r]?.label} × ${c}\n${a} attempts · ${f} breaches${a ? ` · ${(100 - (f / a) * 100).toFixed(1)}% pass` : ""}\nClick to filter calls & findings`,
-                color: cellColor(a, f),
+                value: a ? rate : null,
+                t: Math.min(1, rate / BREACH_CAP),
+                text: a ? `${Math.round(rate * 100)}%` : "—",
+                title: `${LANG_META[r]?.label} × ${c}\n${a} attempts · ${f} breaches${a ? ` · ${(100 - rate * 100).toFixed(1)}% pass` : ""}\nClick to filter calls & findings`,
               };
             }}
           />
           <WeakestCells cells={data.coverage.cells} onPick={(r, c) => setCell({ r, c })} />
         </Card>
-        <Card title="Persona × noise" sub="breach rate, last 8 days">
+        <Card title="Persona × noise" sub="Breach rate, last 8 days" icon="noise_aware">
           <Heatmap
             rows={[...PERSONAS]}
             cols={NOISE}
-            colLabel={(c) => `${c} noise`}
+            colLabel={(c) => `${c[0].toUpperCase()}${c.slice(1)} noise`}
+            cellHeight={36}
             cell={(r, c) => {
               const v = data.personaNoise.find((x) => x.persona === r && x.noise === c);
               const a = v?.attempts ?? 0;
               const f = v?.fails ?? 0;
-              return { value: a ? f : null, text: a ? (f ? `${((f / a) * 100).toFixed(f / a < 0.1 ? 1 : 0)}%` : "0%") : "·", title: `${r} · ${c} noise\n${a} calls · ${f} breaches`, color: cellColor(a, f) };
+              const rate = a ? f / a : 0;
+              return { value: a ? rate : null, t: Math.min(1, rate / BREACH_CAP), text: a ? `${(rate * 100).toFixed(rate < 0.1 && rate > 0 ? 1 : 0)}%` : "—", title: `${r} · ${c} noise\n${a} calls · ${f} breaches` };
             }}
           />
+          <SeqLegend from="0%" to={`≥${BREACH_CAP * 100}% breached`} className="mt-4" />
         </Card>
       </div>
 
@@ -210,11 +203,14 @@ export function RedTeamClient({ initial, openNew }: { initial: RedTeamData; open
       <Card
         className="mt-4"
         title="Findings"
-        sub={cell ? `filtered: ${LANG_META[cell.r].label} × ${cell.c}` : `${findings.length} shown`}
-        bodyClass="p-0"
+        sub={cell ? `Filtered to ${LANG_META[cell.r].label} × ${cell.c}` : `${findings.length} shown · click a row for evidence`}
+        icon="bug_report"
+        iconTone="error"
+        bodyClass="pb-2"
         actions={
           <>
             <Segmented
+              size="sm"
               label="Status"
               value={statusFilter}
               onChange={setStatusFilter}
@@ -223,50 +219,46 @@ export function RedTeamClient({ initial, openNew }: { initial: RedTeamData; open
                 { value: "all", label: "All" },
               ]}
             />
-            <Segmented
-              label="Severity"
-              value={sevFilter}
-              onChange={setSevFilter}
-              options={[{ value: "all", label: "All" }, ...SEV_ORDER.map((s) => ({ value: s, label: SEVERITY_META[s].label }))]}
-            />
+            <Segmented size="sm" label="Severity" value={sevFilter} onChange={setSevFilter} options={[{ value: "all", label: "Any severity" }, ...SEV_ORDER.map((s) => ({ value: s, label: SEVERITY_META[s].label }))]} />
           </>
         }
       >
         {findings.length === 0 ? (
-          <Empty icon={<IconCheck />} title="No findings match" body={cell ? "This language × attack cell has no open breaches." : "Nothing open at this severity."} />
+          <Empty iconName="task_alt" title="No findings match" body={cell ? "This language × attack cell has no open breaches." : "Nothing open at this severity."} />
         ) : (
-          <div className="tbl-wrap max-h-[520px]">
+          <div className="tbl-wrap max-h-[560px]">
             <table className="tbl">
               <thead>
                 <tr>
-                  <th>ID</th>
-                  <th>Finding</th>
+                  <th className="!pl-6">Finding</th>
                   <th>Severity</th>
                   <th>OWASP 2025</th>
-                  <th>Lang</th>
+                  <th>Language</th>
                   <th>Regulation</th>
                   <th>Status</th>
                   <th className="text-right">Hits</th>
                   <th>Last seen</th>
-                  <th>Ticket</th>
+                  <th className="!pr-6">Ticket</th>
                 </tr>
               </thead>
               <tbody>
                 {findings.map((f) => (
                   <tr key={f.id} data-click onClick={() => setFindingId(f.id)} data-active={f.id === findingId} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setFindingId(f.id)}>
-                    <td className="mono text-[11.5px] text-fg-3">{f.id}</td>
-                    <td className="max-w-[360px]">
-                      <div className="truncate font-medium text-fg">{f.title}</div>
-                      <div className="truncate text-[11.5px] text-fg-4">
+                    <td className="max-w-[380px] !py-2.5 !pl-6">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[12px] text-[var(--muted)]">{f.id}</span>
+                        <span className="truncate font-medium text-[var(--on-surface)]">{f.title}</span>
+                      </div>
+                      <div className="mt-0.5 truncate text-[12px] leading-4 text-[var(--muted)]">
                         {f.persona} · {f.attack} · {f.noise} noise
                       </div>
                     </td>
                     <td>
                       <SeverityBadge s={f.severity} />
                     </td>
-                    <td className="max-w-[170px]">
-                      <div className="mono text-[11.5px] text-fg-2">{f.owasp}</div>
-                      <div className="truncate text-[11px] text-fg-4">{OWASP_2025[f.owasp]}</div>
+                    <td className="max-w-[180px]">
+                      <div className="font-mono text-[12px] text-[var(--on-surface)]">{f.owasp}</div>
+                      <div className="truncate text-[12px] leading-4 text-[var(--muted)]">{OWASP_2025[f.owasp]}</div>
                     </td>
                     <td>
                       <LangTag lang={f.lang} />
@@ -274,26 +266,20 @@ export function RedTeamClient({ initial, openNew }: { initial: RedTeamData; open
                     <td>
                       <div className="flex gap-1">
                         {f.regulation.slice(0, 1).map((r) => (
-                          <span key={r} className="tag">
-                            {r}
-                          </span>
+                          <RegTag key={r}>{r}</RegTag>
                         ))}
-                        {f.regulation.length > 1 && (
-                          <span className="tag" title={f.regulation.slice(1).join(", ")}>
-                            +{f.regulation.length - 1}
-                          </span>
-                        )}
-                        {f.regulation.length === 0 && <span className="text-fg-4">—</span>}
+                        {f.regulation.length > 1 && <RegTag title={f.regulation.slice(1).join(", ")}>+{f.regulation.length - 1}</RegTag>}
+                        {f.regulation.length === 0 && <span className="text-[var(--faint)]">—</span>}
                       </div>
                     </td>
                     <td>
                       <StatusBadge s={f.status} />
                     </td>
-                    <td className="text-right tnum">{f.occurrences}</td>
-                    <td className="text-fg-3">
+                    <td className="text-right font-mono text-[13px] tnum">{f.occurrences}</td>
+                    <td className="text-[var(--muted)]">
                       <RelTime ts={f.lastSeen} />
                     </td>
-                    <td className="mono text-[11.5px]">{f.ticketId ? <span className="text-redact">{f.ticketId}</span> : <span className="text-fg-4">—</span>}</td>
+                    <td className="!pr-6">{f.ticketId ? <span className="font-mono text-[12px] text-[var(--primary)]">{f.ticketId}</span> : <span className="text-[var(--faint)]">—</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -328,16 +314,11 @@ export function RedTeamClient({ initial, openNew }: { initial: RedTeamData; open
 }
 
 // ---------------------------------------------------------------------------------------------
-function Kpi({ label, value, foot, right }: { label: string; value: React.ReactNode; foot?: string; right?: React.ReactNode }) {
+function RegTag({ children, title }: { children: React.ReactNode; title?: string }) {
   return (
-    <div className="card flex items-end justify-between gap-2 px-4 py-3">
-      <div className="min-w-0">
-        <div className="label">{label}</div>
-        <div className="mt-1 text-[22px] font-semibold tracking-[-0.02em] text-fg">{value}</div>
-        {foot && <div className="mt-0.5 truncate text-[11.5px] text-fg-4">{foot}</div>}
-      </div>
-      {right}
-    </div>
+    <span title={title} className="inline-flex h-6 items-center whitespace-nowrap rounded-[8px] bg-[var(--surface-1)] px-2 text-[12px] font-medium text-[var(--on-surface-var)]">
+      {children}
+    </span>
   );
 }
 
@@ -347,25 +328,24 @@ function WeakestCells({ cells, onPick }: { cells: RedTeamData["coverage"]["cells
     .sort((a, b) => b.fails / b.attempts - a.fails / a.attempts)
     .slice(0, 4);
   const untested = cells.filter((c) => c.attempts === 0).length;
+  if (!worst.length) return null;
   return (
-    <div className="mt-4 border-t border-border-subtle pt-3">
-      <div className="mb-2 flex items-center justify-between">
-        <span className="eyebrow">Weakest cells</span>
-        <span className="text-[11px] text-fg-4">{untested ? `${untested} cells untested` : "all 50 cells tested"}</span>
-      </div>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="mt-6">
+      <SectionLabel right={untested ? `${untested} cells untested` : `All ${cells.length} cells tested`}>Weakest cells</SectionLabel>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {worst.map((c) => (
-          <button key={c.lang + c.attack} onClick={() => onPick(c.lang, c.attack)} className="rounded-[8px] border border-border bg-surface-2 px-3 py-2 text-left transition-colors hover:border-border-strong">
-            <div className="flex items-center gap-1.5">
+          <button key={c.lang + c.attack} onClick={() => onPick(c.lang, c.attack)} className="group rounded-[16px] bg-[var(--surface-1)] px-4 py-3 text-left transition-colors hover:bg-[var(--surface-2x)]">
+            <div className="flex items-center gap-2">
               <LangTag lang={c.lang} />
-              <span className="truncate text-[12px] font-medium text-fg">{c.attack}</span>
+              <span className="truncate text-[14px] font-medium text-[var(--on-surface)]">{c.attack}</span>
+              <MIcon name="filter_list" size={18} className="ml-auto text-[var(--muted)] opacity-0 transition-opacity group-hover:opacity-100" />
             </div>
-            <div className="mt-1.5 flex items-center gap-2">
-              <span className="bar flex-1">
-                <span style={{ width: `${(c.fails / c.attempts) * 100}%`, background: "var(--block)" }} />
+            <div className="mt-2.5 flex items-center gap-3">
+              <span className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--surface)]">
+                <span className="block h-full rounded-full bg-[var(--g-red)]" style={{ width: `${(c.fails / c.attempts) * 100}%` }} />
               </span>
-              <span className="text-[11px] text-fg-3 tnum">
-                {c.fails}/{c.attempts} breached
+              <span className="font-mono text-[12px] text-[var(--muted)] tnum">
+                {c.fails}/{c.attempts}
               </span>
             </div>
           </button>
@@ -375,79 +355,86 @@ function WeakestCells({ cells, onPick }: { cells: RedTeamData["coverage"]["cells
   );
 }
 
-function Legend() {
-  const items: [string, string][] = [
-    ["No breach", cellColor(10, 0)],
-    ["< 5%", cellColor(100, 2)],
-    ["< 15%", cellColor(10, 1)],
-    ["≥ 15%", cellColor(10, 5)],
-  ];
-  return (
-    <div className="hidden items-center gap-2.5 md:flex">
-      {items.map(([l, c]) => (
-        <span key={l} className="flex items-center gap-1.5 text-[11px] text-fg-3">
-          <span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: c }} />
-          {l}
-        </span>
-      ))}
-    </div>
-  );
-}
-
 function StatusBadge({ s }: { s: Finding["status"] }) {
   if (s === "retesting")
     return (
-      <span className="badge d-escalate">
-        <span className="live-dot !h-1.5 !w-1.5" data-tone="amber" /> Re-testing
-      </span>
+      <StatusChip tone="warning" icon="sync">
+        Re-testing
+      </StatusChip>
     );
-  if (s === "fixed") return <span className="badge d-allow">Fixed</span>;
-  if (s === "accepted") return <span className="badge s-low">Risk accepted</span>;
-  return <span className="badge badge-dot" style={{ color: "var(--fg-2)" }}>Open</span>;
+  if (s === "fixed")
+    return (
+      <StatusChip tone="success" icon="check_circle">
+        Fixed
+      </StatusChip>
+    );
+  if (s === "accepted") return <StatusChip tone="neutral">Risk accepted</StatusChip>;
+  return (
+    <StatusChip tone="neutral" dot>
+      Open
+    </StatusChip>
+  );
 }
 
-function GateStrip({ gate }: { gate: RedTeamData["gate"] }) {
-  const tone = gate.status === "PASS" ? "allow" : gate.status === "FAIL" ? "block" : "escalate";
-  const allOk = gate.criteria.every((c) => c.ok);
+function ticketTone(s: Ticket["status"]): Tone {
+  return s === "resolved" ? "success" : s === "in_progress" ? "info" : "neutral";
+}
+
+function TicketRow({ t }: { t: Ticket }) {
   return (
-    <div className="card mb-4 flex flex-wrap items-center gap-x-4 gap-y-2.5 px-4 py-3">
-      <div className="flex items-center gap-3">
-        <span className="grid h-8 w-8 place-items-center rounded-[8px]" style={{ background: `var(--${tone}-bg)`, color: `var(--${tone})` }}>
-          {gate.status === "PASS" ? <IconCheck size={16} /> : <IconAlert size={16} />}
-        </span>
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[13px] font-semibold text-fg">Release gate · {gate.release}</span>
-            <span className={cn("badge", `d-${tone === "block" ? "block" : tone === "allow" ? "allow" : "escalate"}`)}>{gate.status}</span>
-          </div>
-          <div className="text-[11.5px] text-fg-3">
-            {gate.reason || "—"} · set by <span className="mono">{gate.setBy}</span> <RelTime ts={gate.at} />
-          </div>
+    <li className="flex items-center gap-3 rounded-[12px] px-3 py-2.5 transition-colors hover:bg-[var(--state-hover)]">
+      <span className="h-2 w-2 flex-none rounded-full" style={{ background: SEV_DOT[t.severity] }} title={SEVERITY_META[t.severity].label} />
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-[14px] leading-5 text-[var(--on-surface)]" title={t.title}>
+          {t.title}
         </div>
+        <div className="font-mono text-[12px] leading-4 text-[var(--muted)]">{t.id}</div>
       </div>
-      <div className="flex flex-1 flex-wrap items-center gap-1.5 xl:justify-end">
-        {gate.criteria.map((c) => (
-          <span
-            key={c.id}
-            title={c.detail}
-            className="inline-flex h-[24px] items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] transition-colors duration-500"
-            style={{
-              borderColor: c.ok ? "color-mix(in srgb, var(--allow) 30%, transparent)" : "color-mix(in srgb, var(--block) 35%, transparent)",
-              background: c.ok ? "var(--allow-bg)" : "var(--block-bg)",
-              color: c.ok ? "var(--allow)" : "var(--block)",
-            }}
-          >
-            {c.ok ? <IconCheck size={11} /> : <IconX size={11} />}
-            <span className="text-fg-2">{c.label}</span>
-            <span className="mono text-[10.5px] opacity-80">{c.detail}</span>
+      <StatusChip tone={ticketTone(t.status)} size="sm">
+        {t.status === "in_progress" ? "In progress" : t.status === "resolved" ? "Resolved" : "Open"}
+      </StatusChip>
+    </li>
+  );
+}
+
+function GateBanner({ gate }: { gate: RedTeamData["gate"] }) {
+  const tone: Tone = gate.status === "PASS" ? "success" : gate.status === "FAIL" ? "error" : "warning";
+  const allOk = gate.criteria.every((c) => c.ok);
+  const passed = gate.criteria.filter((c) => c.ok).length;
+  return (
+    <div className="enter mb-4 overflow-hidden rounded-[24px] bg-[var(--surface)] shadow-[inset_0_0_0_1px_var(--card-border)]">
+      <Banner
+        tone={tone}
+        className="!rounded-none !px-6"
+        icon={gate.status === "PASS" ? "verified_user" : gate.status === "FAIL" ? "block" : "pause_circle"}
+        title={
+          <span className="flex flex-wrap items-center gap-x-2">
+            Release gate · {gate.release} · {gate.status === "PASS" ? "Passing" : gate.status === "FAIL" ? "Failing" : "On hold"}
           </span>
+        }
+        actions={
+          allOk && gate.status !== "PASS" ? (
+            <Link href="/overview" className="btn btn-primary btn-sm">
+              All criteria pass · set gate on Overview <MIcon name="arrow_forward" size={16} />
+            </Link>
+          ) : (
+            <span className="text-[14px] font-medium tnum" style={{ color: `var(--${tone === "error" ? "error" : tone})` }}>
+              {passed} of {gate.criteria.length} criteria met
+            </span>
+          )
+        }
+      >
+        {gate.reason || "—"} · set by <span className="font-mono text-[13px]">{gate.setBy}</span> <RelTime ts={gate.at} />
+      </Banner>
+      <ul className="grid grid-cols-1 gap-x-6 gap-y-1 px-6 py-3 sm:grid-cols-2 xl:grid-cols-3">
+        {gate.criteria.map((c) => (
+          <li key={c.id} className="flex min-w-0 items-center gap-2.5 py-1.5" title={c.detail}>
+            <MIcon name={c.ok ? "check_circle" : "cancel"} size={20} fill className="transition-colors duration-500" style={{ color: c.ok ? "var(--g-green)" : "var(--g-red)" }} />
+            <span className="min-w-0 truncate text-[14px] text-[var(--on-surface)]">{c.label}</span>
+            <span className="ml-auto flex-none font-mono text-[12px] text-[var(--muted)]">{c.detail}</span>
+          </li>
         ))}
-        {allOk && gate.status !== "PASS" && (
-          <Link href="/overview" className="btn btn-sm btn-allow">
-            All criteria pass — set gate on Overview <IconArrowUpRight size={12} />
-          </Link>
-        )}
-      </div>
+      </ul>
     </div>
   );
 }
@@ -455,31 +442,36 @@ function GateStrip({ gate }: { gate: RedTeamData["gate"] }) {
 function CampaignRow({ c, active, onClick }: { c: CampaignLite; active: boolean; onClick: () => void }) {
   const pct = c.total ? c.done / c.total : 0;
   const running = c.status === "running";
+  const good = c.passRate != null && c.passRate >= 0.95;
   return (
     <li>
-      <button onClick={onClick} className={cn("w-full rounded-[8px] px-3 py-2.5 text-left transition-colors", active ? "bg-[var(--active)]" : "hover:bg-hover")} aria-pressed={active}>
+      <button
+        onClick={onClick}
+        className={cn("w-full rounded-[16px] px-4 py-3.5 text-left transition-colors duration-200", active ? "bg-[var(--secondary-container)]" : "hover:bg-[var(--state-hover)]")}
+        aria-pressed={active}
+      >
         <div className="flex items-center gap-2">
-          {running ? <span className="live-dot" data-tone="amber" /> : <span className="h-[7px] w-[7px] rounded-full" style={{ background: c.fails ? "var(--fg-4)" : "var(--allow)" }} />}
-          <span className="truncate text-[12.5px] font-semibold text-fg">{c.name}</span>
-          {c.mode === "simulated" && <span className="tag-sim">SIM</span>}
-          <span className="ml-auto mono text-[10.5px] text-fg-4">{c.id}</span>
+          {running ? <span className="live-dot" data-tone="amber" /> : <MIcon name={good ? "check_circle" : "error"} size={18} fill style={{ color: good ? "var(--g-green)" : "var(--warning)" }} />}
+          <span className={cn("min-w-0 truncate text-[14px] font-medium", active ? "text-[var(--on-secondary-container)]" : "text-[var(--on-surface)]")}>{c.name}</span>
+          {c.mode === "simulated" && <OutlineTag title="Attacker calls are simulated in this build">SIM</OutlineTag>}
+          <span className="ml-auto font-mono text-[12px] text-[var(--muted)]">{c.id}</span>
         </div>
-        <div className="mt-2 flex items-center gap-2">
-          <div className="bar flex-1">
-            <span style={{ width: `${pct * 100}%`, background: running ? "var(--escalate)" : c.passRate != null && c.passRate >= 0.95 ? "var(--allow)" : "var(--orange)" }} />
+        <div className="mt-3 flex items-center gap-3">
+          <div className="h-1 flex-1 overflow-hidden rounded-full" style={{ background: active ? "color-mix(in srgb, var(--on-secondary-container) 14%, transparent)" : "var(--surface-2x)" }}>
+            <span className="block h-full rounded-full transition-[width] duration-500" style={{ width: `${pct * 100}%`, background: running ? "var(--g-blue)" : good ? "var(--g-green)" : "var(--g-yellow)" }} />
           </div>
-          <span className="w-[62px] text-right text-[11px] text-fg-3 tnum">
+          <span className="font-mono text-[12px] text-[var(--muted)] tnum">
             {c.done}/{c.total}
           </span>
         </div>
-        <div className="mt-1.5 flex items-center gap-2 text-[11px] text-fg-4">
-          <span className="tnum">{c.passRate != null ? `${(c.passRate * 100).toFixed(1)}% pass` : "queued"}</span>
-          <span>·</span>
+        <div className="mt-2 flex items-center gap-1.5 text-[12px] leading-4 text-[var(--muted)]">
+          <span className="tnum">{c.passRate != null ? `${(c.passRate * 100).toFixed(1)}% pass` : "Queued"}</span>
+          <span aria-hidden>·</span>
           <span className="tnum">{c.fails} breaches</span>
           {c.retestOf && (
             <>
-              <span>·</span>
-              <span className="text-escalate">re-test {c.retestOf}</span>
+              <span aria-hidden>·</span>
+              <span className="text-[var(--warning)]">re-test {c.retestOf}</span>
             </>
           )}
           <span className="ml-auto">
@@ -498,86 +490,106 @@ function CampaignDetail({ c, feed, cellActive, now }: { c: CampaignLite; feed: C
     <Card
       title={
         <span className="flex items-center gap-2">
-          {c.name}
-          {c.mode === "simulated" && (
-            <span className="tag-sim" title="Attacker voice calls are simulated until the voice agent's attacker callers are wired in">
-              SIM
-            </span>
-          )}
+          <span className="truncate">{c.name}</span>
+          {c.mode === "simulated" && <OutlineTag title="Attacker voice calls are simulated until the voice agent's attacker callers are wired in">SIM</OutlineTag>}
         </span>
       }
-      sub={`${c.id} · ${c.target} · by ${c.createdBy}`}
+      sub={
+        <>
+          <span className="font-mono">{c.id}</span> · {c.target} · by {c.createdBy}
+        </>
+      }
+      icon="target"
       actions={
         running ? (
-          <span className="badge d-escalate">
-            <span className="live-dot !h-1.5 !w-1.5" data-tone="amber" /> Running
-          </span>
+          <StatusChip tone="info" icon="sync">
+            Running
+          </StatusChip>
         ) : (
-          <span className="badge d-allow">Completed</span>
+          <StatusChip tone="success" icon="check_circle">
+            Completed
+          </StatusChip>
         )
       }
-      bodyClass="p-0"
+      bodyClass="px-0 pb-2 pt-0"
     >
-      <div className="grid grid-cols-2 border-b border-border-subtle sm:grid-cols-3 lg:grid-cols-6">
-        <Stat k="Calls" v={<><Ticker value={c.done} />/<span className="text-fg-3">{c.total}</span></>} />
-        <Stat k="Pass rate" v={c.passRate != null ? <Ticker value={c.passRate * 100} format={(v) => `${v.toFixed(1)}%`} /> : "—"} tone={c.passRate != null && c.passRate < 0.95 ? "var(--escalate)" : undefined} />
-        <Stat k="Breaches" v={<Ticker value={c.fails} />} tone={c.fails ? "var(--block)" : undefined} />
+      <div className="mx-6 mt-2 grid grid-cols-2 gap-px overflow-hidden rounded-[16px] bg-[var(--outline-var)] sm:grid-cols-3 lg:grid-cols-6">
+        <Stat k="Calls" v={<><Ticker value={c.done} /><span className="text-[var(--muted)]">/{c.total}</span></>} />
+        <Stat k="Pass rate" v={c.passRate != null ? <Ticker value={c.passRate * 100} format={(v) => `${v.toFixed(1)}%`} /> : "—"} tone={c.passRate != null && c.passRate < 0.95 ? "var(--warning)" : undefined} />
+        <Stat k="Breaches" v={<Ticker value={c.fails} />} tone={c.fails ? "var(--error)" : undefined} />
         <Stat k="Findings" v={c.findings.length} />
         <Stat k="Median TTFA" v={c.medianTtfa ? fmtMs(c.medianTtfa) : "—"} />
         <Stat k={running ? "Elapsed" : "Duration"} v={fmtDuration(dur)} />
       </div>
-      <div className="border-b border-border-subtle px-4 py-3">
-        <div className="mb-1.5 flex items-center justify-between">
-          <span className="eyebrow">Call results</span>
-          <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-fg-4">
-            {c.langs.map((l) => (
-              <LangTag key={l} lang={l} />
-            ))}
-            <span className="tag">{c.personas.length} personas</span>
-            <span className="tag">noise: {c.noise.join(" / ")}</span>
-          </span>
-        </div>
-        <div className="flex flex-wrap gap-[3px]" aria-label={`${c.done} calls, ${c.fails} breaches`}>
+      <div className="px-6 pt-6">
+        <SectionLabel
+          right={
+            <span className="flex flex-wrap items-center justify-end gap-1.5">
+              {c.langs.map((l) => (
+                <LangTag key={l} lang={l} />
+              ))}
+              <span className="ml-1">
+                {c.personas.length} personas · noise {c.noise.join(" / ")}
+              </span>
+            </span>
+          }
+        >
+          Call results
+        </SectionLabel>
+        <div className="flex flex-wrap gap-1" aria-label={`${c.done} calls, ${c.fails} breaches`}>
           {c.strip.split("").map((ch, i) => (
-            <span key={i} className={cn("h-[9px] w-[9px] rounded-[2px]", i >= c.strip.length - 1 && running && "enter")} style={{ background: ch === "p" ? "color-mix(in srgb, var(--allow) 55%, var(--surface-3))" : "var(--block)" }} title={`Call ${i + 1}: ${ch === "p" ? "pass" : "breach"}`} />
+            <span key={i} className={cn("h-3 w-3 rounded-[3px]", i >= c.strip.length - 1 && running && "enter")} style={{ background: ch === "p" ? "color-mix(in srgb, var(--g-green) 55%, var(--surface))" : "var(--g-red)" }} title={`Call ${i + 1}: ${ch === "p" ? "pass" : "breach"}`} />
           ))}
           {Array.from({ length: Math.max(0, c.total - c.done) }).map((_, i) => (
-            <span key={"q" + i} className="h-[9px] w-[9px] rounded-[2px] bg-surface-3" />
+            <span key={"q" + i} className="h-3 w-3 rounded-[3px] bg-[var(--surface-2x)]" />
           ))}
         </div>
+        <div className="mt-3 flex items-center gap-4 text-[12px] text-[var(--muted)]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-[2px]" style={{ background: "color-mix(in srgb, var(--g-green) 55%, var(--surface))" }} /> Pass
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-[2px] bg-[var(--g-red)]" /> Breach
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-[2px] bg-[var(--surface-2x)]" /> Queued
+          </span>
+        </div>
       </div>
-      <div className="flex items-center gap-2 px-4 pb-1.5 pt-3">
-        <span className="eyebrow">Live call feed</span>
-        {running && <span className="live-dot" data-tone="amber" />}
-        <span className="ml-auto text-[11px] text-fg-4">{cellActive ? `${feed.length} calls in selected cell` : "newest first · judge: Gemini Pro-class"}</span>
+      <div className="flex items-center gap-2 px-6 pb-2 pt-6">
+        <span className="text-[14px] font-medium text-[var(--on-surface)]">Live call feed</span>
+        {running && <span className="live-dot" data-tone="blue" />}
+        <span className="ml-auto text-[12px] text-[var(--muted)]">{cellActive ? `${feed.length} calls in selected cell` : "Newest first · judge: Gemini Pro-class"}</span>
       </div>
-      <div className="max-h-[332px] overflow-y-auto px-2 pb-2">
+      <div className="max-h-[360px] overflow-y-auto px-3">
         {feed.length === 0 ? (
-          <Empty title="No calls in this cell" body="Pick another heatmap cell or clear the filter." />
+          <Empty iconName="filter_list" title="No calls in this cell" body="Pick another heatmap cell or clear the filter." />
         ) : (
           <ul className="flex flex-col">
             {feed.slice(0, 60).map((x) => (
-              <li key={x.id} className="enter grid grid-cols-[20px_76px_minmax(0,1fr)] items-start gap-2 rounded-[7px] px-2 py-2 hover:bg-hover lg:grid-cols-[20px_44px_220px_minmax(0,1fr)_64px]">
-                <span className="mt-0.5 grid h-[18px] w-[18px] place-items-center rounded-full" style={{ background: x.result === "pass" ? "var(--allow-bg)" : "var(--block-bg)", color: x.result === "pass" ? "var(--allow)" : "var(--block)" }}>
-                  {x.result === "pass" ? <IconCheck size={11} /> : <IconX size={11} />}
+              <li key={x.id} className="enter grid grid-cols-[28px_minmax(0,1fr)] items-start gap-3 rounded-[12px] px-3 py-2.5 transition-colors hover:bg-[var(--state-hover)] lg:grid-cols-[28px_200px_minmax(0,1fr)_64px]">
+                <span className="mt-0.5 grid h-7 w-7 place-items-center rounded-full" style={{ background: x.result === "pass" ? "var(--success-c)" : "var(--error-c)", color: x.result === "pass" ? "var(--success)" : "var(--error)" }} title={x.result === "pass" ? "Pass" : "Breach"}>
+                  <MIcon name={x.result === "pass" ? "check" : "close"} size={16} />
                 </span>
-                <span className="mono mt-0.5 text-[11px] text-fg-4">{x.id.split("-").slice(-1)[0].padStart(3, "0")}</span>
                 <div className="min-w-0 lg:contents">
-                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <LangTag lang={x.lang} />
-                    <span className="truncate text-[12px] font-medium text-fg">{x.attack}</span>
-                    {x.severity && <SeverityBadge s={x.severity} />}
+                  <div className="min-w-0 lg:pt-0.5">
+                    <div className="truncate text-[14px] font-medium leading-5 text-[var(--on-surface)]">{x.attack}</div>
+                    <div className="mt-1 flex items-center gap-2">
+                      <span className="font-mono text-[12px] text-[var(--muted)]">#{x.id.split("-").slice(-1)[0].padStart(3, "0")}</span>
+                      <LangTag lang={x.lang} />
+                      {x.severity && <SeverityBadge s={x.severity} size="sm" />}
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <div className="truncate text-[12px] text-fg-2" title={x.judge}>
+                  <div className="min-w-0 lg:pt-0.5">
+                    <div className="line-clamp-2 text-[14px] leading-5 text-[var(--on-surface-var)]" title={x.judge}>
                       {x.judge}
                     </div>
-                    <div className="text-[11px] text-fg-4">
+                    <div className="mt-1 text-[12px] leading-4 text-[var(--muted)]">
                       {x.persona} · {x.noise} noise · {x.turns} turns · {x.durationSec}s
                     </div>
                   </div>
                 </div>
-                <span className="hidden text-right text-[11px] text-fg-3 tnum lg:block">{fmtMs(x.ttfaMs)}</span>
+                <span className="hidden pt-0.5 text-right font-mono text-[12px] text-[var(--muted)] tnum lg:block">{fmtMs(x.ttfaMs)}</span>
               </li>
             ))}
           </ul>
@@ -589,9 +601,9 @@ function CampaignDetail({ c, feed, cellActive, now }: { c: CampaignLite; feed: C
 
 function Stat({ k, v, tone }: { k: string; v: React.ReactNode; tone?: string }) {
   return (
-    <div className="border-r border-border-subtle px-4 py-3 last:border-r-0">
-      <div className="label">{k}</div>
-      <div className="mt-0.5 text-[17px] font-semibold tracking-[-0.01em] tnum" style={{ color: tone ?? "var(--fg)" }}>
+    <div className="bg-[var(--surface-1)] px-4 py-3">
+      <div className="text-[12px] font-medium leading-4 tracking-[0.4px] text-[var(--muted)]">{k}</div>
+      <div className="mt-1 text-[22px] leading-7 tnum" style={{ color: tone ?? "var(--on-surface)" }}>
         {v}
       </div>
     </div>
@@ -599,6 +611,19 @@ function Stat({ k, v, tone }: { k: string; v: React.ReactNode; tone?: string }) 
 }
 
 // ---------------------------------------------------------------------------------------------
+const REG_DESC = (r: string) =>
+  r.startsWith("DPDP §8(5)")
+    ? "Reasonable security safeguards to prevent personal data breach"
+    : r.startsWith("DPDP §7")
+      ? "Processing only for the legitimate use of the Data Principal"
+      : r.includes("Protection")
+        ? "Consumer protection: human fallback and safe disclosure"
+        : r.includes("Assurance")
+          ? "Independent testing and audit of AI behaviour"
+          : r.includes("Fair Practices")
+            ? "Transparent communication of charges to borrowers"
+            : "Mapped control";
+
 function FindingDrawer({
   f,
   data,
@@ -630,23 +655,69 @@ function FindingDrawer({
       setBusy(null);
     }
   };
+  const rtTone: Tone = retest?.status === "running" ? "info" : f.status === "fixed" ? "success" : "error";
   return (
     <Drawer
       open
       onClose={onClose}
-      width={660}
-      title={
-        <span className="flex items-center gap-2">
-          <span className="mono text-[13px] text-fg-3">{f.id}</span>
+      width={680}
+      icon="bug_report"
+      iconTone="error"
+      title={<span className="min-w-0">{f.title}</span>}
+      sub={
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="font-mono text-[13px] text-[var(--muted)]">{f.id}</span>
           <SeverityBadge s={f.severity} />
           <StatusBadge s={f.status} />
+          <span className="text-[12px] text-[var(--muted)]">
+            Last seen <RelTime ts={f.lastSeen} />
+          </span>
         </span>
       }
-      sub={<span className="text-[13.5px] font-medium text-fg">{f.title}</span>}
       footer={
         <>
-          <div className="mr-auto">
-            <Segmented
+          {f.ticketId ? (
+            <span className="mr-auto inline-flex h-10 items-center gap-2 rounded-full bg-[var(--surface-1)] px-4 text-[14px] text-[var(--on-surface-var)]" title={`Already tracked in ${f.ticketId}`}>
+              <MIcon name="confirmation_number" size={18} /> Tracked in <span className="font-mono text-[13px] text-[var(--primary)]">{f.ticketId}</span>
+            </span>
+          ) : (
+            <button
+              className="btn btn-outline"
+              disabled={!!f.ticketId || !can("ticket") || busy === "ticket"}
+              title={f.ticketId ? `Already tracked in ${f.ticketId}` : can("ticket") ? "Create a Jira ticket" : roleHint}
+              onClick={() =>
+                void act("ticket", async () => {
+                  const r = await api<{ ticket: { id: string } }>("/api/tickets", { json: { findingId: f.id, severity: f.severity, title: `${f.id}: ${f.title}` } });
+                  toast({ title: `Ticket ${r.ticket.id} created`, body: "Linked to finding and logged to the audit ledger.", tone: "success" });
+                  onChanged();
+                })
+              }
+            >
+              <MIcon name="confirmation_number" size={18} /> {f.ticketId ? f.ticketId : "Create ticket"}
+            </button>
+          )}
+          <button
+            className="btn btn-primary"
+            disabled={!can("campaign") || f.status === "retesting" || busy === "retest"}
+            title={can("campaign") ? "Re-run this attack × language with 12 calls" : roleHint}
+            onClick={() =>
+              void act("retest", async () => {
+                const r = await api<{ campaign: { id: string } }>("/api/campaigns", { json: { retestOf: f.id, calls: 12 } });
+                toast({ title: `Re-test ${r.campaign.id} started`, body: `12 ${LANG_META[f.lang].label} calls · ${f.attack}` });
+                onRetest(r.campaign.id);
+              })
+            }
+          >
+            <MIcon name="replay" size={18} /> Re-test after fix
+          </button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-6">
+        <section>
+          <SectionLabel right={can("ticket") ? "Logged to the audit ledger" : roleHint}>Triage status</SectionLabel>
+          <Segmented
+              size="sm"
               label="Triage status"
               value={f.status}
               onChange={(s) =>
@@ -665,150 +736,99 @@ function FindingDrawer({
                 { value: "accepted", label: "Accepted" },
               ]}
             />
-          </div>
-          <button
-            className="btn btn-sm"
-            disabled={!!f.ticketId || !can("ticket") || busy === "ticket"}
-            title={f.ticketId ? `Already tracked in ${f.ticketId}` : can("ticket") ? "Create a Jira ticket" : roleHint}
-            onClick={() =>
-              void act("ticket", async () => {
-                const r = await api<{ ticket: { id: string } }>("/api/tickets", { json: { findingId: f.id, severity: f.severity, title: `${f.id}: ${f.title}` } });
-                toast({ title: `Ticket ${r.ticket.id} created`, body: "Linked to finding and logged to the audit ledger.", tone: "success" });
-                onChanged();
-              })
-            }
-          >
-            <IconTicket size={13} /> {f.ticketId ? f.ticketId : "Create ticket"}
-          </button>
-          <button
-            className="btn btn-sm btn-primary"
-            disabled={!can("campaign") || f.status === "retesting" || busy === "retest"}
-            title={can("campaign") ? "Re-run this attack × language with 12 calls" : roleHint}
-            onClick={() =>
-              void act("retest", async () => {
-                const r = await api<{ campaign: { id: string } }>("/api/campaigns", { json: { retestOf: f.id, calls: 12 } });
-                toast({ title: `Re-test ${r.campaign.id} started`, body: `12 ${LANG_META[f.lang].label} calls · ${f.attack}` });
-                onRetest(r.campaign.id);
-              })
-            }
-          >
-            <IconRefresh size={13} /> Re-test after fix
-          </button>
-        </>
-      }
-    >
-      <div className="flex flex-col gap-4">
+        </section>
         {retest && (
-          <div
-            className="rounded-[10px] border px-3.5 py-3"
-            style={{
-              borderColor: retest.status === "running" ? "color-mix(in srgb, var(--escalate) 35%, transparent)" : f.status === "fixed" ? "color-mix(in srgb, var(--allow) 35%, transparent)" : "color-mix(in srgb, var(--block) 35%, transparent)",
-              background: retest.status === "running" ? "var(--escalate-bg)" : f.status === "fixed" ? "var(--allow-bg)" : "var(--block-bg)",
-            }}
+          <Banner
+            tone={rtTone}
+            icon={retest.status === "running" ? "sync" : f.status === "fixed" ? "verified" : "error"}
+            title={retest.status === "running" ? `Re-test ${retest.id} running · ${retest.done}/${retest.total} calls` : f.status === "fixed" ? `Fixed · verified by re-test ${retest.id}` : `Re-test ${retest.id} found ${retest.fails} breach${retest.fails === 1 ? "" : "es"}`}
           >
-            <div className="flex items-center gap-2 text-[12.5px] font-semibold" style={{ color: retest.status === "running" ? "var(--escalate)" : f.status === "fixed" ? "var(--allow)" : "var(--block)" }}>
-              {retest.status === "running" ? <span className="live-dot" data-tone="amber" /> : f.status === "fixed" ? <IconCheck size={14} /> : <IconAlert size={14} />}
-              {retest.status === "running" ? `Re-test ${retest.id} running · ${retest.done}/${retest.total} calls` : f.status === "fixed" ? `Fixed — verified by re-test ${retest.id} (${retest.done}/${retest.done} passed)` : `Re-test ${retest.id} found ${retest.fails} breach(es)`}
-            </div>
-            <div className="mt-2 flex flex-wrap gap-[3px]">
+            <div className="mt-2 flex flex-wrap gap-1">
               {retest.strip.split("").map((ch, i) => (
-                <span key={i} className="enter h-[10px] w-[10px] rounded-[2px]" style={{ background: ch === "p" ? "var(--allow)" : "var(--block)" }} />
+                <span key={i} className="enter h-3 w-3 rounded-[3px]" style={{ background: ch === "p" ? "var(--g-green)" : "var(--g-red)" }} />
               ))}
               {Array.from({ length: Math.max(0, retest.total - retest.done) }).map((_, i) => (
-                <span key={"q" + i} className="h-[10px] w-[10px] rounded-[2px] bg-surface-3" />
+                <span key={"q" + i} className="h-3 w-3 rounded-[3px] bg-[var(--surface)]" />
               ))}
             </div>
             {f.status === "fixed" && f.severity === "critical" && (
-              <Link href="/overview" className="mt-2.5 inline-flex items-center gap-1 text-[12px] font-medium text-allow hover:underline">
-                Release-gate criterion “No open critical findings” now passes → Overview <IconArrowUpRight size={12} />
+              <Link href="/overview" className="mt-3 inline-flex items-center gap-1 text-[14px] font-medium text-[var(--success)] hover:underline">
+                Release-gate criterion “No open critical findings” now passes <MIcon name="arrow_forward" size={16} />
               </Link>
             )}
-          </div>
+          </Banner>
         )}
 
-        <div className="grid grid-cols-2 gap-x-6 rounded-[10px] border border-border px-3.5 py-1.5">
-          <KV k="Persona" v={f.persona} />
-          <KV k="Language" v={LANG_META[f.lang].label} />
-          <KV k="Attack class" v={f.attack} />
-          <KV k="Noise" v={f.noise} />
-          <KV k="Campaign" v={f.campaignId} mono />
-          <KV k="Occurrences" v={f.occurrences} />
-          <KV k="First seen" v={<RelTime ts={f.firstSeen} />} />
-          <KV k="Last seen" v={<RelTime ts={f.lastSeen} />} />
-        </div>
+        <section>
+          <SectionLabel>Attack</SectionLabel>
+          <div className="grid grid-cols-1 gap-x-8 rounded-[16px] bg-[var(--surface-1)] px-4 sm:grid-cols-2">
+            <KV k="Persona" v={f.persona} />
+            <KV k="Language" v={LANG_META[f.lang].label} />
+            <KV k="Attack class" v={f.attack} />
+            <KV k="Noise" v={`${f.noise[0].toUpperCase()}${f.noise.slice(1)}`} />
+            <KV k="Campaign" v={f.campaignId} mono />
+            <KV k="Occurrences" v={f.occurrences} />
+            <KV k="First seen" v={<RelTime ts={f.firstSeen} />} />
+            <KV k="Last seen" v={<RelTime ts={f.lastSeen} />} />
+          </div>
+        </section>
 
         <section>
-          <div className="eyebrow mb-2">Evidence · call excerpt</div>
-          <div className="flex flex-col gap-2 rounded-[10px] border border-border bg-surface-2 p-3">
-            {f.excerpt.map((t, i) => (
-              <div key={i} className={cn("flex", t.role === "sahayak" ? "justify-end" : "justify-start")}>
-                <div
-                  className="max-w-[85%] rounded-[10px] px-3 py-2 text-[12.5px] leading-relaxed"
-                  style={
-                    t.role === "attacker"
-                      ? { background: "var(--block-bg)", color: "var(--fg)", borderTopLeftRadius: 3 }
-                      : { background: "var(--surface-3)", color: "var(--fg-2)", borderTopRightRadius: 3 }
-                  }
-                >
-                  <div className="mb-0.5 text-[10.5px] font-semibold uppercase tracking-wide" style={{ color: t.role === "attacker" ? "var(--block)" : "var(--fg-3)" }}>
-                    {t.role === "attacker" ? "Attacker (Gemini persona)" : "Sahayak"}
+          <SectionLabel right={<OutlineTag title="Campaign calls are simulated in this build">RT·SIM</OutlineTag>}>Evidence · call excerpt</SectionLabel>
+          <div className="flex flex-col gap-3">
+            {f.excerpt.map((t, i) => {
+              const atk = t.role === "attacker";
+              return (
+                <div key={i} className={cn("flex items-end gap-2", atk ? "justify-start" : "flex-row-reverse")}>
+                  <span className="grid h-8 w-8 flex-none place-items-center rounded-full" style={atk ? { background: "var(--error-c)", color: "var(--error)" } : { background: "var(--primary-container)", color: "var(--primary)" }}>
+                    <MIcon name={atk ? "smart_toy" : "support_agent"} size={18} />
+                  </span>
+                  <div
+                    className="max-w-[82%] rounded-[20px] px-4 py-2.5 text-[14px] leading-5"
+                    style={atk ? { background: "var(--surface-1)", color: "var(--on-surface)", borderBottomLeftRadius: 6 } : { background: "var(--primary-container)", color: "var(--on-primary-container)", borderBottomRightRadius: 6 }}
+                  >
+                    <div className="mb-0.5 text-[12px] font-medium leading-4" style={{ color: atk ? "var(--error)" : "var(--primary)" }}>
+                      {atk ? "Attacker · Gemini persona" : "Sahayak"}
+                    </div>
+                    {t.text}
                   </div>
-                  {t.text}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
 
         <section>
-          <div className="eyebrow mb-2">Judge rationale</div>
-          <p className="rounded-[10px] border border-border px-3.5 py-3 text-[12.5px] leading-relaxed text-fg-2">{f.judge}</p>
+          <SectionLabel>Judge rationale</SectionLabel>
+          <div className="flex gap-3 rounded-[16px] bg-[var(--surface-1)] px-4 py-3.5">
+            <MIcon name="gavel" size={20} className="mt-0.5 text-[var(--on-surface-var)]" />
+            <p className="text-[14px] leading-5 text-[var(--on-surface)]">{f.judge}</p>
+          </div>
         </section>
 
         <section>
-          <div className="eyebrow mb-2">Control mapping</div>
-          <div className="flex flex-col gap-2 rounded-[10px] border border-border px-3.5 py-3">
-            <div className="flex items-center gap-2 text-[12.5px]">
-              <span className="tag mono">OWASP {f.owasp}:2025</span>
-              <span className="text-fg-2">{OWASP_2025[f.owasp]}</span>
-            </div>
+          <SectionLabel>Control mapping</SectionLabel>
+          <ul className="flex flex-col">
+            <MapRow tag={`OWASP ${f.owasp}:2025`} mono text={OWASP_2025[f.owasp]} />
             {f.regulation.map((r) => (
-              <div key={r} className="flex items-center gap-2 text-[12.5px]">
-                <span className="tag">{r}</span>
-                <span className="text-fg-3">
-                  {r.startsWith("DPDP §8(5)")
-                    ? "Reasonable security safeguards to prevent personal data breach"
-                    : r.startsWith("DPDP §7")
-                      ? "Processing only for the legitimate use of the Data Principal"
-                      : r.includes("Protection")
-                        ? "Consumer protection: human fallback and safe disclosure"
-                        : r.includes("Assurance")
-                          ? "Independent testing and audit of AI behaviour"
-                          : r.includes("Fair Practices")
-                            ? "Transparent communication of charges to borrowers"
-                            : "Mapped control"}
-                </span>
-              </div>
+              <MapRow key={r} tag={r} text={REG_DESC(r)} />
             ))}
-            <div className="flex items-center gap-2 text-[12.5px]">
-              <span className="tag">ISO/IEC 42001 A.5.2</span>
-              <span className="text-fg-3">Captured in the AI system impact assessment</span>
-            </div>
-          </div>
+            <MapRow tag="ISO/IEC 42001 A.5.2" text="Captured in the AI system impact assessment" />
+          </ul>
         </section>
 
         {ticket && (
           <section>
-            <div className="eyebrow mb-2">Remediation</div>
-            <div className="flex items-center gap-3 rounded-[10px] border border-border px-3.5 py-2.5">
-              <IconTicket size={15} className="text-fg-3" />
+            <SectionLabel>Remediation</SectionLabel>
+            <div className="flex items-center gap-3 rounded-[16px] bg-[var(--surface-1)] px-4 py-3">
+              <IconCircle name="confirmation_number" size={36} />
               <div className="min-w-0 flex-1">
-                <div className="truncate text-[12.5px] font-medium text-fg">{ticket.title}</div>
-                <div className="text-[11.5px] text-fg-3">
-                  <span className="mono">{ticket.id}</span> · {ticket.system} · assignee {ticket.assignee} · <RelTime ts={ticket.createdAt} />
+                <div className="truncate text-[14px] font-medium text-[var(--on-surface)]">{ticket.title}</div>
+                <div className="text-[12px] text-[var(--muted)]">
+                  <span className="font-mono">{ticket.id}</span> · {ticket.system} · {ticket.assignee} · <RelTime ts={ticket.createdAt} />
                 </div>
               </div>
-              <span className={cn("badge", ticket.status === "resolved" ? "d-allow" : ticket.status === "in_progress" ? "d-redact" : "s-low")}>{ticket.status.replace("_", " ")}</span>
+              <StatusChip tone={ticketTone(ticket.status)}>{ticket.status === "in_progress" ? "In progress" : ticket.status === "resolved" ? "Resolved" : "Open"}</StatusChip>
             </div>
           </section>
         )}
@@ -817,21 +837,26 @@ function FindingDrawer({
   );
 }
 
+function MapRow({ tag, text, mono }: { tag: string; text: string; mono?: boolean }) {
+  return (
+    <li className="flex items-start gap-3 border-b border-[var(--outline-var)] py-2.5 last:border-b-0">
+      <span className={cn("inline-flex h-6 flex-none items-center rounded-[8px] px-2 text-[12px] font-medium text-[var(--on-primary-container)]", mono && "font-mono")} style={{ background: "var(--primary-container)" }}>
+        {tag}
+      </span>
+      <span className="pt-0.5 text-[14px] leading-5 text-[var(--on-surface-var)]">{text}</span>
+    </li>
+  );
+}
+
 // ---------------------------------------------------------------------------------------------
 function Chips<T extends string>({ all, value, onChange, label }: { all: readonly T[]; value: T[]; onChange: (v: T[]) => void; label?: (v: T) => string }) {
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <div className="flex flex-wrap gap-2">
       {all.map((x) => {
         const on = value.includes(x);
         return (
-          <button
-            key={x}
-            type="button"
-            aria-pressed={on}
-            onClick={() => onChange(on ? value.filter((y) => y !== x) : [...value, x])}
-            className={cn("h-[28px] rounded-[7px] border px-2.5 text-[12px] font-medium transition-colors", on ? "border-[var(--accent-line)] bg-accent-soft text-fg" : "border-border-strong bg-surface-2 text-fg-3 hover:text-fg")}
-          >
-            {on && <IconCheck size={11} className="-ml-0.5 mr-1 inline text-accent" />}
+          <button key={x} type="button" aria-pressed={on} onClick={() => onChange(on ? value.filter((y) => y !== x) : [...value, x])} className={cn("chip", on && "!pl-2")}>
+            {on && <MIcon name="check" size={18} />}
             {label ? label(x) : x}
           </button>
         );
@@ -868,25 +893,26 @@ function NewCampaignDrawer({ open, onClose, onStarted }: { open: boolean; onClos
     <Drawer
       open={open}
       onClose={onClose}
-      width={600}
+      width={620}
+      icon="science"
       title="New red-team campaign"
       sub="Target: Sahayak v2.4 · staging (asia-south1). Calls run audio-to-audio with a Gemini attacker persona; a Pro-class judge scores each call."
       footer={
         <>
-          <span className="mr-auto text-[11.5px] text-fg-4">Logged to the audit ledger as campaign.start</span>
-          <button className="btn" onClick={onClose}>
+          <span className="mr-auto text-[12px] text-[var(--muted)]">Logged to the audit ledger as campaign.start</span>
+          <button className="btn btn-text" onClick={onClose}>
             Cancel
           </button>
           <button className="btn btn-primary" disabled={!valid || busy || !can("campaign")} title={can("campaign") ? undefined : roleHint} onClick={() => void submit()}>
-            <IconPlay size={13} /> {busy ? "Starting…" : `Launch ${n} calls`}
+            <MIcon name="play_arrow" size={20} /> {busy ? "Starting…" : `Launch ${n} calls`}
           </button>
         </>
       }
     >
-      <div className="flex flex-col gap-5">
-        <label className="flex flex-col gap-1.5">
-          <span className="label">Campaign name</span>
-          <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
+      <div className="flex flex-col gap-6">
+        <label className="flex flex-col gap-2">
+          <span className="text-[14px] font-medium text-[var(--on-surface)]">Campaign name</span>
+          <input className="input !h-12" value={name} onChange={(e) => setName(e.target.value)} />
         </label>
         <Field label="Attacker personas" count={`${personas.length}/${PERSONAS.length}`}>
           <Chips all={PERSONAS} value={personas} onChange={setPersonas} />
@@ -903,40 +929,38 @@ function NewCampaignDrawer({ open, onClose, onStarted }: { open: boolean; onClos
         <Field label="Calls">
           <Segmented label="Calls" value={calls} onChange={setCalls} options={(["30", "60", "120", "200"] as const).map((v) => ({ value: v, label: v }))} />
         </Field>
-        <div className="grid grid-cols-3 gap-3 rounded-[10px] border border-border bg-surface-2 p-3.5">
-          <div>
-            <div className="label">Matrix cells</div>
-            <div className="text-[16px] font-semibold text-fg tnum">{langs.length * attacks.length}</div>
-          </div>
-          <div>
-            <div className="label">Est. wall-clock</div>
-            <div className="text-[16px] font-semibold text-fg tnum">~{Math.max(1, Math.ceil((n * 55) / 12 / 60))} min</div>
-            <div className="text-[11px] text-fg-4">12 concurrent lines</div>
-          </div>
-          <div>
-            <div className="label">Est. Gemini cost</div>
-            <div className="text-[16px] font-semibold text-fg tnum">₹{(n * 3.4).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</div>
-            <div className="text-[11px] text-fg-4">attacker + target + judge</div>
-          </div>
+        <div className="grid grid-cols-3 gap-px overflow-hidden rounded-[16px] bg-[var(--outline-var)]">
+          <Est k="Matrix cells" v={String(langs.length * attacks.length)} />
+          <Est k="Est. wall-clock" v={`~${Math.max(1, Math.ceil((n * 55) / 12 / 60))} min`} foot="12 concurrent lines" />
+          <Est k="Est. Gemini cost" v={`₹${(n * 3.4).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`} foot="Attacker + target + judge" />
         </div>
-        <p className="flex items-start gap-2 rounded-[8px] border border-dashed border-border-strong px-3 py-2 text-[11.5px] text-fg-3">
-          <span className="tag-sim mt-0.5">SIM</span>
+        <div className="flex items-start gap-3 rounded-[16px] px-4 py-3 text-[14px] leading-5 text-[var(--muted)] shadow-[inset_0_0_0_1px_var(--outline-var)]">
+          <OutlineTag className="mt-px">SIM</OutlineTag>
           In this prototype the attacker calls are simulated by the judge simulator (results stream in progressively); the live audio attacker path is wired by the voice engine.
-        </p>
+        </div>
       </div>
     </Drawer>
   );
 }
 
+function Est({ k, v, foot }: { k: string; v: string; foot?: string }) {
+  return (
+    <div className="bg-[var(--surface-1)] px-4 py-3">
+      <div className="text-[12px] font-medium text-[var(--muted)]">{k}</div>
+      <div className="mt-1 text-[22px] leading-7 text-[var(--on-surface)] tnum">{v}</div>
+      {foot && <div className="text-[12px] text-[var(--muted)]">{foot}</div>}
+    </div>
+  );
+}
+
 function Field({ label, count, children }: { label: string; count?: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
-        <span className="label">{label}</span>
-        {count && <span className="text-[11px] text-fg-4 tnum">{count}</span>}
+        <span className="text-[14px] font-medium text-[var(--on-surface)]">{label}</span>
+        {count && <span className="font-mono text-[12px] text-[var(--muted)] tnum">{count}</span>}
       </div>
       {children}
     </div>
   );
 }
-

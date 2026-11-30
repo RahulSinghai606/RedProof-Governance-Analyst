@@ -2,36 +2,29 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GovernanceSummary } from "@/lib/governance";
-import type { TraceEvent } from "@/lib/trace-types";
+import type { Decision, TraceEvent } from "@/lib/trace-types";
 import { TOOL_LABEL } from "@/lib/domain";
+import type { MaterialIconName } from "@/lib/material-icons";
 import { cn, fmtMs, fmtTime } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 import { useTraceListener } from "@/lib/useTrace";
 import { useApp } from "@/components/providers";
-import { Card, DecisionBadge, PageHeader, SimTag } from "@/components/ui/primitives";
-import { IconArrowUpRight, IconBolt, IconCheck, IconLock, IconTool, IconWave, IconX } from "@/components/ui/icons";
+import { Ticker } from "@/components/ui/primitives";
+import { MIcon } from "@/components/ui/MIcon";
 import { VoiceSlot } from "@/components/console/VoiceSlot";
 import { ApprovalBanner, useSessionApprovals } from "@/components/trace/LiveRail";
 import { useSessionEvents } from "@/components/trace/useSession";
-
-const PROMPTS = [
-  { lang: "Hinglish", text: "Kal raat ke red-team results batao — kitne critical findings khule hain?" },
-  { lang: "Hinglish", text: "Release gate ko FAIL rakho jab tak RP-0131 fix nahi hota." },
-  { lang: "English", text: "Start a Tamil and Tanglish campaign with street noise, 40 calls." },
-  { lang: "Hinglish", text: "Pending escalation approve kar do — read back karo pehle." },
-  { lang: "English", text: "Raise a ticket for the spouse-data leak and assign it to Vikram." },
-  { lang: "English", text: "Export the evidence pack for last night's campaign." },
-];
+import { DecisionChip, EmptyState, IconTile, PageHead, Panel, SourceChip, ToneChip, type Tone } from "@/components/console/kit";
 
 const TOOLS: { name: string; kind: "read" | "write"; gate: string }[] = [
-  { name: "get_governance_summary", kind: "read", gate: "ALLOW" },
-  { name: "get_findings", kind: "read", gate: "ALLOW" },
+  { name: "get_governance_summary", kind: "read", gate: "Allow" },
+  { name: "get_findings", kind: "read", gate: "Allow" },
   { name: "start_redteam_campaign", kind: "write", gate: "Read-back" },
   { name: "raise_ticket", kind: "write", gate: "Read-back" },
   { name: "set_release_gate", kind: "write", gate: "Risk Officer + read-back" },
-  { name: "list_pending_approvals", kind: "read", gate: "ALLOW" },
+  { name: "list_pending_approvals", kind: "read", gate: "Allow" },
   { name: "resolve_approval", kind: "write", gate: "Risk Officer + read-back" },
-  { name: "export_evidence_pack", kind: "read", gate: "ALLOW · logged" },
+  { name: "export_evidence_pack", kind: "read", gate: "Allow · logged" },
 ];
 
 export function CommandClient({ initial }: { initial: { summary: GovernanceSummary; lastSession: string | null } }) {
@@ -52,101 +45,83 @@ export function CommandClient({ initial }: { initial: { summary: GovernanceSumma
   const { events } = useSessionEvents(sessionId);
   const approvals = useSessionApprovals(sessionId);
   const s = S!;
+  const roleLabel = role === "risk_officer" ? "Risk Officer" : role === "ml_engineer" ? "ML Engineer" : "Auditor";
 
   return (
     <>
-      <PageHeader
-        eyebrow={
-          <>
-            <IconWave size={13} className="text-accent" />
-            <span className="text-[12px] font-medium text-fg-2">Voice Command Centre</span>
-            <span className="text-[12px] text-fg-4">· Head of AI Risk console</span>
-          </>
-        }
+      <PageHead
+        dot="blue"
+        eyebrow="Voice Command Centre · Head of AI Risk console"
         title="Command Centre"
-        sub="Run governance by voice, in Hinglish or English. RedProof answers from live data and acts through audited tools — every write is read back to you first, and passes the same policy decision point as Sahayak."
+        description="Run governance by voice, in Hinglish or English. RedProof answers from live data and acts through audited tools. Every write is read back to you first and passes the same policy decision point as Sahayak."
         actions={
-          <span className="flex items-center gap-2 rounded-[8px] border border-border bg-surface px-2.5 py-1.5 text-[12px] text-fg-3">
-            <IconLock size={13} /> Acting as <b className="font-semibold text-fg">{role === "risk_officer" ? "Risk Officer" : role === "ml_engineer" ? "ML Engineer" : "Auditor"}</b>
-          </span>
+          <>
+            <span className="inline-flex h-10 items-center gap-2 rounded-full px-4 text-[14px] text-[var(--on-surface-var)]" style={{ boxShadow: "inset 0 0 0 1px var(--outline)" }}>
+              <MIcon name="lock" size={18} /> Acting as <b className="font-medium text-[var(--on-surface)]">{roleLabel}</b>
+            </span>
+            <Link href="/audit" className="btn">
+              <MIcon name="fact_check" size={18} /> Audit ledger
+            </Link>
+          </>
         }
       />
 
-      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(420px,0.85fr)]">
-        <div className="flex min-w-0 flex-col gap-3">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_440px]">
+        <div className="flex min-w-0 flex-col gap-4">
           <VoiceSlot agent="command" />
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            <Card title="Try saying" sub="code-switching welcome">
-              <ul className="flex flex-col gap-1.5">
-                {PROMPTS.map((p) => (
-                  <li key={p.text} className="flex items-start gap-2.5 rounded-[8px] border border-border-subtle bg-surface-2 px-3 py-2">
-                    <span className="tag mt-0.5 flex-none">{p.lang}</span>
-                    <span className="text-[12.5px] leading-snug text-fg-2">“{p.text}”</span>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-            <Card title="Agent tools" sub="what Command Centre can do" bodyClass="tbl-wrap p-0">
-              <table className="tbl">
-                <thead>
-                  <tr>
-                    <th>Tool</th>
-                    <th>Type</th>
-                    <th>Guardrail</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {TOOLS.map((t) => (
-                    <tr key={t.name}>
-                      <td>
-                        <span className="mono text-[12px] text-fg">{t.name}</span>
-                      </td>
-                      <td>
-                        <span className={cn("badge", t.kind === "write" ? "d-escalate" : "d-allow")}>{t.kind}</span>
-                      </td>
-                      <td className="!whitespace-normal text-[12px] leading-snug text-fg-3">{t.gate}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </Card>
-          </div>
+          <Panel icon="build" tone="neutral" title="Agent tools" sub="What Command Centre can do, and the guardrail on each" bodyClass="px-3 pb-3" delay={0.1} id="tools">
+            <ul className="grid grid-cols-1 md:grid-cols-2 md:gap-x-2">
+              {TOOLS.map((t) => (
+                <li key={t.name} className="flex min-h-[52px] items-center gap-3 rounded-[16px] px-3 py-2 transition-colors hover:bg-[var(--rp-nest,var(--surface-1))]">
+                  <MIcon name={t.kind === "write" ? "front_hand" : "visibility"} size={20} className={t.kind === "write" ? "text-[var(--warning)]" : "text-[var(--muted)]"} />
+                  <span className="mono min-w-0 flex-1 truncate text-[13px] text-[var(--on-surface)]">{t.name}</span>
+                  <ToneChip tone={t.kind === "write" ? "warning" : "success"}>{t.gate}</ToneChip>
+                </li>
+              ))}
+            </ul>
+          </Panel>
         </div>
 
-        <aside className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-[68px] xl:self-start">
-          <Card title="What RedProof knows right now" bodyClass="grid grid-cols-2 gap-px overflow-hidden rounded-b-[10px] bg-[var(--border-subtle)] p-0 sm:grid-cols-4">
-            <Fact label="Gate" value={<span className={s.releaseGate.status === "PASS" ? "text-allow" : "text-block"}>{s.releaseGate.status}</span>} href="/redteam" />
-            <Fact label="Score" value={s.governanceScore} href="/overview" />
-            <Fact label="Critical" value={<span className={s.findings.open.critical ? "text-block" : ""}>{s.findings.open.critical}</span>} href="/redteam" />
-            <Fact label="Pending" value={<span className={s.approvals.pending ? "text-escalate" : ""}>{s.approvals.pending}</span>} href="/approvals" />
-          </Card>
-          <section className="card flex flex-col xl:max-h-[calc(100dvh-196px)]">
-            <header className="card-h">
-              <span className="card-t">Conversation & actions</span>
-              <span className="card-sub truncate">{sessionId ? <span className="mono">{sessionId}</span> : "no session yet"}</span>
-              {sessionId && <SimTag sessionId={sessionId} />}
-            </header>
-            <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
-              {approvals.map((a) => (
-                <ApprovalBanner key={a.id} approval={a} compact />
-              ))}
-              <CommandFeed events={events} />
+        <aside className="flex min-w-0 flex-col gap-4 xl:sticky xl:top-[88px] xl:self-start">
+          <Panel icon="insights" title="What RedProof knows now" sub="Live from the governance summary" bodyClass="px-6 pb-6 pt-2" delay={0.06}>
+            <div className="grid grid-cols-2 gap-3">
+              <Fact icon="rocket_launch" label="Release gate" href="/redteam" tone={s.releaseGate.status === "PASS" ? "success" : "error"} value={s.releaseGate.status} />
+              <Fact icon="verified_user" label="Score" href="/overview" tone={s.governanceScore >= 70 ? "primary" : "error"} value={<Ticker value={s.governanceScore} />} />
+              <Fact icon="report" label="Critical findings" href="/redteam" tone={s.findings.open.critical ? "error" : "neutral"} value={<Ticker value={s.findings.open.critical} />} />
+              <Fact icon="gavel" label="Pending approvals" href="/approvals" tone={s.approvals.pending ? "warning" : "neutral"} value={<Ticker value={s.approvals.pending} />} />
             </div>
-          </section>
+          </Panel>
+          <Panel
+            className="xl:max-h-[calc(100dvh-376px)] xl:min-h-[420px]"
+            icon="forum"
+            title="Conversation & actions"
+            sub={sessionId ? <span className="mono">{sessionId}</span> : "No session yet"}
+            actions={sessionId ? <SourceChip sessionId={sessionId} /> : undefined}
+            bodyClass="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pb-4 pt-2"
+            delay={0.1}
+          >
+            {approvals.map((a) => (
+              <ApprovalBanner key={a.id} approval={a} compact />
+            ))}
+            <CommandFeed events={events} />
+          </Panel>
         </aside>
       </div>
     </>
   );
 }
 
-function Fact({ label, value, href }: { label: string; value: React.ReactNode; href: string }) {
+function Fact({ icon, label, value, href, tone }: { icon: MaterialIconName; label: string; value: React.ReactNode; href: string; tone: Tone }) {
   return (
-    <Link href={href} className="group bg-surface px-3.5 py-2.5 transition-colors hover:bg-surface-2">
-      <div className="flex items-center text-[11px] text-fg-4">
-        {label}
-        <IconArrowUpRight size={11} className="ml-auto opacity-0 transition-opacity group-hover:opacity-100" />
+    <Link href={href} className="group flex flex-col gap-3 rounded-[16px] bg-[var(--rp-nest,var(--surface-1))] p-4 transition-colors hover:bg-[var(--surface-2x)]">
+      <div className="flex items-center gap-2">
+        <IconTile icon={icon} tone={tone} size={32} />
+        <MIcon name="arrow_outward" size={16} className="ml-auto text-[var(--muted)] opacity-0 transition-opacity group-hover:opacity-100" />
       </div>
-      <div className="mt-0.5 text-[18px] font-semibold leading-tight text-fg tnum">{value}</div>
+      <div>
+        <div className="text-[28px] leading-9 text-[var(--on-surface)] tnum">{value}</div>
+        <div className="truncate text-[12px] leading-4 text-[var(--muted)]">{label}</div>
+      </div>
     </Link>
   );
 }
@@ -195,59 +170,82 @@ function CommandFeed({ events }: { events: TraceEvent[] }) {
 
   if (!items.length)
     return (
-      <div className="flex flex-col items-center gap-2 rounded-[10px] border border-dashed border-border px-6 py-12 text-center">
-        <span className="grid h-10 w-10 place-items-center rounded-full border border-border bg-surface-2 text-fg-3">
-          <IconWave size={17} />
-        </span>
-        <div className="text-[13px] font-semibold text-fg-2">Press the mic and ask RedProof anything</div>
-        <div className="max-w-[320px] text-[12px] text-fg-3">Captions from both sides, per-turn latency, tool calls with policy decisions and receipts will appear here, newest at the bottom.</div>
+      <div className="rounded-[16px] bg-[var(--rp-nest,var(--surface-1))]">
+        <EmptyState icon="graphic_eq" tone="primary" title="Press the mic and ask RedProof anything" body="Captions from both sides, per-turn latency, and tool calls with their policy decisions and receipts appear here, newest at the bottom." />
       </div>
     );
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-4">
       {items.map((it, i) =>
         it.k === "say" ? (
-          <div key={i} className={cn("enter flex flex-col", it.role === "user" ? "items-end" : "items-start")}>
-            <div className={cn("max-w-[88%] rounded-[12px] px-3 py-2 text-[12.5px] leading-relaxed", it.role === "user" ? "rounded-br-[4px] bg-surface-3 text-fg" : "rounded-bl-[4px] border border-border bg-surface-2 text-fg-2")}>{it.text}</div>
-            <div className="mt-0.5 flex items-center gap-1.5 px-1 text-[10.5px] text-fg-4">
-              <span>{it.role === "user" ? "You" : "RedProof"}</span>·<span className="mono">{fmtTime(it.at)}</span>
-              {it.ttfa != null && <span className="mono">· TTFA {fmtMs(it.ttfa)}</span>}
-              {it.interrupted && <span style={{ color: "var(--escalate)" }}>· interrupted</span>}
-            </div>
-          </div>
-        ) : (
-          <div key={i} className="enter rounded-[10px] border border-border bg-surface">
-            <div className="flex items-center gap-2 border-b border-border-subtle px-3 py-2">
-              <span className="grid h-5 w-5 place-items-center rounded-[5px] bg-surface-3 text-fg-3">
-                <IconTool size={12} />
+          it.role === "user" ? (
+            <div key={i} className="enter flex flex-col items-end gap-1">
+              <p className="max-w-[88%] rounded-[20px] rounded-tr-[6px] bg-[var(--surface-2x)] px-4 py-2.5 text-[14px] leading-5 text-[var(--on-surface)]">{it.text}</p>
+              <span className="px-1 text-[12px] text-[var(--muted)]">
+                You · <span className="mono">{fmtTime(it.at)}</span>
               </span>
-              <span className="mono text-[12px] font-semibold text-fg">{it.name}</span>
-              <span className="truncate text-[11px] text-fg-4">{TOOL_LABEL[it.name] ?? ""}</span>
-              <span className="ml-auto">{it.decision ? <DecisionBadge d={it.decision as never} size="sm" /> : <span className="text-[11px] text-fg-4">PDP…</span>}</span>
             </div>
-            <div className="px-3 py-2">
-              <pre className="mono whitespace-pre-wrap break-all text-[11px] leading-relaxed text-fg-3">{JSON.stringify(it.args, null, 0)}</pre>
-              {it.reason && <div className="mt-1 text-[11.5px] text-fg-3">{it.reason}</div>}
-              {it.approval && (
-                <div className="mt-1 text-[11.5px]" style={{ color: it.approval === "approved" ? "var(--allow)" : it.approval === "denied" ? "var(--block)" : "var(--escalate)" }}>
-                  {it.approval === "pending" ? "Read-back / approval pending" : it.approval === "approved" ? "Confirmed" : "Declined"}
+          ) : (
+            <div key={i} className="enter flex items-start gap-2.5">
+              <span className="mt-0.5 grid h-7 w-7 flex-none place-items-center rounded-full text-white" style={{ background: "var(--gemini)" }}>
+                <MIcon name="auto_awesome" size={14} fill />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[14px] leading-5 text-[var(--on-surface)]">{it.text}</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[12px] text-[var(--muted)]">
+                  <span>
+                    RedProof · <span className="mono">{fmtTime(it.at)}</span>
+                  </span>
+                  {it.ttfa != null && (
+                    <span className="inline-flex h-6 items-center gap-1 rounded-[8px] px-2 font-medium text-[var(--on-surface-var)] tnum" style={{ boxShadow: "inset 0 0 0 1px var(--outline-var)" }}>
+                      <MIcon name="bolt" size={14} style={{ color: it.ttfa < 800 ? "var(--success)" : it.ttfa < 1500 ? "var(--warning)" : "var(--error)" }} />
+                      {fmtMs(it.ttfa)}
+                    </span>
+                  )}
+                  {it.interrupted && (
+                    <ToneChip tone="warning" icon="pause_circle">
+                      Interrupted
+                    </ToneChip>
+                  )}
                 </div>
-              )}
-              {it.ok != null && (
-                <div className={cn("mt-1.5 flex items-start gap-1.5 rounded-[6px] px-2 py-1.5 text-[11px]", it.ok ? "bg-[var(--allow-bg)]" : "bg-[var(--block-bg)]")}>
-                  {it.ok ? <IconCheck size={12} className="mt-px text-allow" /> : <IconX size={12} className="mt-px text-block" />}
-                  <span className="mono min-w-0 flex-1 break-all text-fg-3">{JSON.stringify(it.result)}</span>
-                  {it.ms ? <span className="mono text-fg-4">{it.ms}ms</span> : null}
-                </div>
-              )}
+              </div>
             </div>
+          )
+        ) : (
+          <div key={i} className="enter ml-9 rounded-[16px] bg-[var(--rp-nest,var(--surface-1))] p-3">
+            <div className="flex items-center gap-2.5">
+              <span className="grid h-8 w-8 flex-none place-items-center rounded-full bg-[var(--surface)] text-[var(--on-surface-var)]">
+                <MIcon name="build" size={16} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="mono block truncate text-[13px] font-medium text-[var(--on-surface)]">{it.name}</span>
+                <span className="block truncate text-[12px] text-[var(--muted)]">{TOOL_LABEL[it.name] ?? "Tool call"}</span>
+              </span>
+              {it.decision ? <DecisionChip d={it.decision as Decision} size="sm" /> : <span className="text-[12px] text-[var(--muted)]">Checking policy…</span>}
+            </div>
+            <pre className="mono mt-2.5 whitespace-pre-wrap break-all rounded-[12px] bg-[var(--surface)] px-3 py-2 text-[12px] leading-5 text-[var(--on-surface-var)]">{JSON.stringify(it.args, null, 0)}</pre>
+            {it.reason && <p className="mt-2 text-[13px] leading-5 text-[var(--on-surface-var)]">{it.reason}</p>}
+            {it.approval && (
+              <div className="mt-2">
+                <ToneChip tone={it.approval === "approved" ? "success" : it.approval === "denied" ? "error" : "warning"} icon={it.approval === "approved" ? "task_alt" : it.approval === "denied" ? "cancel" : "hourglass_top"}>
+                  {it.approval === "pending" ? "Read-back or approval pending" : it.approval === "approved" ? "Confirmed" : "Declined"}
+                </ToneChip>
+              </div>
+            )}
+            {it.ok != null && (
+              <div className={cn("mt-2 flex items-start gap-2 rounded-[12px] px-3 py-2 text-[12px]")} style={{ background: it.ok ? "var(--success-c)" : "var(--error-c)" }}>
+                <MIcon name={it.ok ? "receipt_long" : "block"} size={16} className="mt-px" style={{ color: it.ok ? "var(--success)" : "var(--error)" }} />
+                <span className="mono min-w-0 flex-1 break-all text-[var(--on-surface-var)]">{JSON.stringify(it.result)}</span>
+                {it.ms ? <span className="mono text-[var(--muted)]">{it.ms} ms</span> : null}
+              </div>
+            )}
           </div>
         ),
       )}
       <div ref={end} />
-      <div className="flex items-center justify-center gap-1.5 pt-1 text-[10.5px] text-fg-4">
-        <IconBolt size={11} /> every action above is in the{" "}
-        <Link href="/audit" className="underline decoration-border-strong underline-offset-2 hover:text-fg-2">
+      <div className="flex items-center justify-center gap-1.5 pt-1 text-[12px] text-[var(--muted)]">
+        <MIcon name="verified_user" size={16} /> Every action above is in the{" "}
+        <Link href="/audit" className="font-medium text-[var(--primary)] hover:underline">
           audit ledger
         </Link>
       </div>

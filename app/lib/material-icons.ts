@@ -11,6 +11,10 @@ export const MATERIAL_ICONS = [
   "speed", "stop", "support_agent", "swap_horiz", "target", "timer", "tune", "verified", "verified_user",
   "visibility", "voice_selection", "warning", "workspace_premium",
   "build", "confirmation_number", "memory", "tag", "translate",
+  "cancel", "schedule", "hourglass_top", "headset_mic", "record_voice_over", "block", "task_alt", "pending", "inbox", "receipt_long", "phone_in_talk", "trending_up", "trending_down", "payments", "noise_aware", "forum", "insights", "report", "done_all", "keyboard", "sms", "password", "pause_circle", "data_object", "rocket_launch", "checklist", "bar_chart", "donut_large", "notifications_active", "call_received", "front_hand", "chat_bubble",
+  // govern pages (redteam / audit / users / performance / policies)
+  "visibility_off", "bug_report", "science", "key", "inventory_2", "auto_delete", "admin_panel_settings", "upload", "psychology", "person_search", "query_stats", "savings", "lock_open", "sync", "grid_view", "construction", "account_tree", "smart_toy", "replay", "dns", "edit_note",
+  "menu", "how_to_reg", "cloud",
 ] as const;
 export type MaterialIconName = (typeof MATERIAL_ICONS)[number];
 
