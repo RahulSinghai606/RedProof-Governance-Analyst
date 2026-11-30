@@ -213,4 +213,4 @@ docs/                      architecture diagram, screenshots, spec, voice-engine
 
 ---
 
-<sub>© 2026 Rahul Singh. All rights reserved. Shared publicly for evaluation in Build with Google Gemini 2026. Google, Gemini, Google Cloud and related marks are trademarks of Google LLC; architecture icons are Google Cloud's official icons.</sub>
+<sub>© 2026 Kellton. All rights reserved. Shared publicly for evaluation in Build with Google Gemini 2026. Google, Gemini, Google Cloud and related marks are trademarks of Google LLC; architecture icons are Google Cloud's official icons.</sub>
