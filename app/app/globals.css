@@ -314,11 +314,11 @@
     width: 100%;
     max-width: 1440px;
     margin: 0 auto;
-    padding: 28px 32px 136px;
+    padding: 28px 32px 32px;
   }
   @media (max-width: 1023px) {
     .page {
-      padding: 20px 16px 128px;
+      padding: 20px 16px 24px;
     }
   }
 

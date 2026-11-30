@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useMotionValue, useSpring, useTransform, type MotionValue } from "framer-motion";
 import { useApp } from "@/components/providers";
 import { MIcon } from "@/components/ui/MIcon";
-import { Wordmark } from "@/components/brand/Logo";
+import { ByKellton, Wordmark } from "@/components/brand/Logo";
 import { api } from "@/lib/client";
 import { ROLES } from "@/lib/domain";
 import type { MaterialIconName } from "@/lib/material-icons";
@@ -80,6 +80,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <main className="page" id="main">
         {children}
       </main>
+      <footer className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-4 gap-y-1 px-4 pb-32 text-[12px] text-[var(--muted)] lg:px-8">
+        <span>RedProof Voice</span>
+        <ByKellton height={12} className="text-[var(--on-surface-var)]" />
+        <span>· Built with Gemini on Google Cloud · Kosha Finance is a fictional demo tenant</span>
+      </footer>
       <Dock path={path} pending={status?.pendingApprovals ?? 0} />
       <CommandPalette />
     </div>

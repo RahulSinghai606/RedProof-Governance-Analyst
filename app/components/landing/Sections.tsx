@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { MIcon } from "@/components/ui/MIcon";
+import { ByKellton, Wordmark } from "@/components/brand/Logo";
 import { Arrow, CountUp, Reveal } from "./motion";
 
 const GITHUB = "https://github.com/RahulSinghai606/RedProof-Governance-Analyst";
@@ -261,7 +262,11 @@ export function Closing() {
         </div>
 
         <footer className="lp-foot">
-          <span>Built with Gemini on Google Cloud · © 2026 RedProof</span>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+            <Wordmark tone="light" size={15} />
+            <ByKellton height={14} />
+            <span style={{ opacity: 0.7 }}>Built with Gemini on Google Cloud · © 2026 Kellton</span>
+          </span>
           <nav aria-label="Footer">
             <a href="#governance">Governance</a>
             <a href="#privacy">Privacy</a>

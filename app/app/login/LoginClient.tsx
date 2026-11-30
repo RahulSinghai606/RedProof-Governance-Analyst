@@ -3,7 +3,7 @@ import Link from "next/link";
 import Script from "next/script";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Wordmark } from "@/components/brand/Logo";
+import { ByKellton, Wordmark } from "@/components/brand/Logo";
 import { LoadingScreen } from "@/components/brand/Loader";
 import { MIcon } from "@/components/ui/MIcon";
 import type { Role } from "@/lib/domain";
@@ -188,7 +188,7 @@ export function LoginClient({ next, personas, googleClientId }: { next: string; 
         </motion.main>
 
         <footer className="mt-6 flex flex-wrap items-center justify-between gap-3 text-[12px] text-[var(--muted)]">
-          <span>Built with Gemini on Google Cloud · asia-south1</span>
+          <span className="inline-flex items-center gap-3"><ByKellton height={13} className="text-[var(--on-surface-var)]" /><span>Built with Gemini on Google Cloud · asia-south1</span></span>
           <span className="flex gap-5">
             <a href="https://github.com/RahulSinghai606/RedProof-Governance-Analyst" className="hover:text-[var(--on-surface)]">Docs</a>
             <Link href="/#governance" className="hover:text-[var(--on-surface)]">Governance</Link>
