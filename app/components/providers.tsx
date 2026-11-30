@@ -1,7 +1,9 @@
 "use client";
+import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { ROLES, roleCan, type Role } from "@/lib/domain";
 import { setClientRole } from "@/lib/client";
+import type { Session } from "@/lib/session";
 
 type Theme = "dark" | "light";
 interface Toast {
@@ -11,8 +13,9 @@ interface Toast {
   tone?: "default" | "success" | "error" | "warn";
 }
 interface Ctx {
+  session: Session | null;
   role: Role;
-  setRole: (r: Role) => void;
+  setRole: (r: Role) => Promise<void>;
   can: (action: string) => boolean;
   theme: Theme;
   setTheme: (t: Theme) => void;
@@ -32,28 +35,41 @@ export function useApp() {
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [role, setRoleState] = useState<Role>("risk_officer");
-  const [theme, setThemeState] = useState<Theme>("dark");
+  const [session, setSession] = useState<Session | null>(null);
+  const [theme, setThemeState] = useState<Theme>("light");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
 
+  const pathname = usePathname();
+  useEffect(() => {
+    if (pathname === "/" || pathname === "/login") return;
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d: { session: Session | null }) => {
+        if (!d.session) return;
+        setSession(d.session);
+        if (ROLES.some((x) => x.id === d.session!.role)) {
+          setRoleState(d.session.role);
+          setClientRole(d.session.role);
+        }
+      })
+      .catch(() => {});
+  }, [pathname]);
+
   useEffect(() => {
     try {
-      const r = localStorage.getItem("rp-role") as Role | null;
-      if (r && ROLES.some((x) => x.id === r)) {
-        setRoleState(r);
-        setClientRole(r);
-      }
       const t = document.documentElement.dataset.theme as Theme | undefined;
       if (t === "light" || t === "dark") setThemeState(t);
     } catch {}
   }, []);
 
-  const setRole = useCallback((r: Role) => {
+  const setRole = useCallback(async (r: Role) => {
     setRoleState(r);
     setClientRole(r);
     try {
-      localStorage.setItem("rp-role", r);
+      const res = await fetch("/api/auth/me", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role: r }) });
+      if (res.ok) setSession((s) => (s ? { ...s, role: r } : s));
     } catch {}
   }, []);
   const setTheme = useCallback((t: Theme) => {
@@ -81,22 +97,22 @@ export function Providers({ children }: { children: React.ReactNode }) {
   }, []);
 
   const value = useMemo<Ctx>(
-    () => ({ role, setRole, can: (a) => roleCan(role, a), theme, setTheme, paletteOpen, setPaletteOpen, toast, navOpen, setNavOpen }),
-    [role, setRole, theme, setTheme, paletteOpen, toast, navOpen],
+    () => ({ session, role, setRole, can: (a) => roleCan(role, a), theme, setTheme, paletteOpen, setPaletteOpen, toast, navOpen, setNavOpen }),
+    [session, role, setRole, theme, setTheme, paletteOpen, toast, navOpen],
   );
   return (
     <AppCtx.Provider value={value}>
       {children}
-      <div className="fixed bottom-4 right-4 z-[80] flex w-[340px] max-w-[calc(100vw-32px)] flex-col gap-2" aria-live="polite">
+      <div className="fixed bottom-28 right-6 z-[80] flex w-[360px] max-w-[calc(100vw-32px)] flex-col gap-2" aria-live="polite">
         {toasts.map((t) => (
-          <div key={t.id} className="popover enter flex gap-3 px-3.5 py-3">
+          <div key={t.id} className="enter flex gap-3 rounded-2xl px-4 py-3.5" style={{ background: "var(--on-surface)", color: "var(--surface)", boxShadow: "var(--elev-3)" }}>
             <span
               className="mt-1.5 h-2 w-2 flex-none rounded-full"
               style={{ background: t.tone === "success" ? "var(--allow)" : t.tone === "error" ? "var(--block)" : t.tone === "warn" ? "var(--escalate)" : "var(--redact)" }}
             />
             <div className="min-w-0">
-              <div className="text-[13px] font-semibold text-fg">{t.title}</div>
-              {t.body && <div className="mt-0.5 text-[12px] text-fg-3">{t.body}</div>}
+              <div className="text-[14px] font-medium">{t.title}</div>
+              {t.body && <div className="mt-0.5 text-[13px] opacity-75">{t.body}</div>}
             </div>
           </div>
         ))}

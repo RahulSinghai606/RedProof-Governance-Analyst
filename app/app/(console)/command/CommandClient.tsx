@@ -116,7 +116,7 @@ export function CommandClient({ initial }: { initial: { summary: GovernanceSumma
         <aside className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-[68px] xl:self-start">
           <Card title="What RedProof knows right now" bodyClass="grid grid-cols-2 gap-px overflow-hidden rounded-b-[10px] bg-[var(--border-subtle)] p-0 sm:grid-cols-4">
             <Fact label="Gate" value={<span className={s.releaseGate.status === "PASS" ? "text-allow" : "text-block"}>{s.releaseGate.status}</span>} href="/redteam" />
-            <Fact label="Score" value={s.governanceScore} href="/" />
+            <Fact label="Score" value={s.governanceScore} href="/overview" />
             <Fact label="Critical" value={<span className={s.findings.open.critical ? "text-block" : ""}>{s.findings.open.critical}</span>} href="/redteam" />
             <Fact label="Pending" value={<span className={s.approvals.pending ? "text-escalate" : ""}>{s.approvals.pending}</span>} href="/approvals" />
           </Card>

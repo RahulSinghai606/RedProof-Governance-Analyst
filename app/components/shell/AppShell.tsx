@@ -1,56 +1,41 @@
 "use client";
+// Console shell v2: Google-style top app bar + floating magnification dock (primary nav)
+// + account menu (session) + ⌘K command palette. Spec: docs/DESIGN.md.
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion, useMotionValue, useSpring, useTransform, type MotionValue } from "framer-motion";
 import { useApp } from "@/components/providers";
-import {
-  IconAlert,
-  IconChain,
-  IconCheck,
-  IconChevronDown,
-  IconDownload,
-  IconGauge,
-  IconInbox,
-  IconMenu,
-  IconMoon,
-  IconOverview,
-  IconPlay,
-  IconPolicy,
-  IconSearch,
-  IconShield,
-  IconSun,
-  IconTarget,
-  IconUsers,
-  IconWave,
-  LogoMark,
-} from "@/components/ui/icons";
-import { ROLES, type Role } from "@/lib/domain";
-import { cn } from "@/lib/format";
+import { MIcon } from "@/components/ui/MIcon";
+import { Wordmark } from "@/components/brand/Logo";
 import { api } from "@/lib/client";
+import { ROLES } from "@/lib/domain";
+import type { MaterialIconName } from "@/lib/material-icons";
 import { useApi } from "@/lib/useApi";
 import { useStreamStatus } from "@/lib/useTrace";
+import { cn } from "@/lib/format";
 
 interface NavItem {
   href: string;
   label: string;
-  icon: React.ComponentType<{ size?: number; className?: string }>;
+  icon: MaterialIconName;
   key: string;
 }
 export const NAV: { section: string; items: NavItem[] }[] = [
   { section: "Monitor", items: [
-    { href: "/", label: "Overview", icon: IconOverview, key: "o" },
-    { href: "/command", label: "Command Centre", icon: IconWave, key: "c" },
-    { href: "/live", label: "Live Guard", icon: IconShield, key: "l" },
+    { href: "/overview", label: "Overview", icon: "dashboard", key: "o" },
+    { href: "/command", label: "Command Centre", icon: "graphic_eq", key: "c" },
+    { href: "/live", label: "Live Guard", icon: "shield_person", key: "l" },
   ] },
   { section: "Assure", items: [
-    { href: "/redteam", label: "Red Team", icon: IconTarget, key: "r" },
-    { href: "/approvals", label: "Approvals", icon: IconInbox, key: "a" },
-    { href: "/audit", label: "Audit Ledger", icon: IconChain, key: "e" },
+    { href: "/redteam", label: "Red Team", icon: "target", key: "r" },
+    { href: "/approvals", label: "Approvals", icon: "gavel", key: "a" },
+    { href: "/audit", label: "Audit Ledger", icon: "fact_check", key: "e" },
   ] },
   { section: "Govern", items: [
-    { href: "/users", label: "Users & Sessions", icon: IconUsers, key: "u" },
-    { href: "/performance", label: "Performance", icon: IconGauge, key: "p" },
-    { href: "/policies", label: "Policies", icon: IconPolicy, key: "y" },
+    { href: "/users", label: "Users & Sessions", icon: "group", key: "u" },
+    { href: "/performance", label: "Performance", icon: "speed", key: "p" },
+    { href: "/policies", label: "Policies", icon: "policy", key: "y" },
   ] },
 ];
 const FLAT: NavItem[] = NAV.flatMap((s) => s.items);
@@ -66,16 +51,14 @@ interface Status {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
-  const { navOpen, setNavOpen } = useApp();
   const { data: status } = useApi<Status>("/api/status", { refreshMs: 5000, refreshOn: { types: ["approval_request", "approval_result"] }, debounceMs: 150 });
-  useEffect(() => setNavOpen(false), [path, setNavOpen]);
 
   // "g" then key → navigate
   useEffect(() => {
     let armed = 0;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "g") {
         armed = Date.now();
@@ -92,212 +75,260 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   return (
-    <div className="shell">
-      {navOpen && <div className="overlay lg:hidden" onClick={() => setNavOpen(false)} />}
-      <Sidebar path={path} pending={status?.pendingApprovals ?? 0} status={status} open={navOpen} />
-      <div className="flex min-w-0 flex-col">
-        <Topbar path={path} status={status} />
-        <main className="page" id="main">
-          {children}
-        </main>
-      </div>
+    <div className="min-h-dvh">
+      <TopBar status={status} />
+      <main className="page" id="main">
+        {children}
+      </main>
+      <Dock path={path} pending={status?.pendingApprovals ?? 0} />
       <CommandPalette />
     </div>
   );
 }
 
-function Sidebar({ path, pending, status, open }: { path: string; pending: number; status?: Status; open: boolean }) {
-  const [ws, setWs] = useState(false);
-  return (
-    <aside className="sidebar" data-open={open}>
-      <div className="flex h-[52px] items-center gap-2.5 px-4">
-        <LogoMark size={22} />
-        <div className="flex min-w-0 items-baseline gap-1.5">
-          <span className="text-[14px] font-semibold tracking-[-0.01em] text-fg">RedProof</span>
-          <span className="text-[14px] font-medium tracking-[-0.01em] text-fg-3">Voice</span>
-        </div>
-      </div>
-      <div className="relative px-3 pb-2">
-        <button className="flex w-full items-center gap-2.5 rounded-[8px] border border-border bg-surface px-2.5 py-2 text-left transition-colors hover:bg-surface-2" onClick={() => setWs((v) => !v)} aria-expanded={ws}>
-          <span className="grid h-6 w-6 flex-none place-items-center rounded-[6px] bg-[#1f6f5c] text-[11px] font-bold text-white">K</span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[12.5px] font-semibold text-fg">Kosha Finance</span>
-            <span className="flex items-center gap-1.5 text-[11px] text-fg-3">
-              <span className="h-1.5 w-1.5 rounded-full bg-allow" />
-              Production
-            </span>
-          </span>
-          <IconChevronDown size={14} className="text-fg-4" />
-        </button>
-        {ws && (
-          <div className="popover enter absolute left-3 right-3 top-[calc(100%-2px)] p-1">
-            {[
-              { n: "Kosha Finance", e: "Production", on: true },
-              { n: "Kosha Finance", e: "Staging · v2.4 RC2", on: false },
-              { n: "Demo sandbox", e: "Synthetic data", on: false },
-            ].map((w, i) => (
-              <button key={i} className="flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left hover:bg-hover" onClick={() => setWs(false)}>
-                <span className="grid h-5 w-5 place-items-center rounded-[5px] bg-surface-3 text-[10px] font-bold text-fg-2">{w.n[0]}</span>
-                <span className="flex-1">
-                  <span className="block text-[12px] font-medium text-fg">{w.n}</span>
-                  <span className="block text-[11px] text-fg-3">{w.e}</span>
-                </span>
-                {w.on && <IconCheck size={14} className="text-accent" />}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-      <nav className="flex-1 overflow-y-auto px-3 pb-3" aria-label="Primary">
-        {NAV.map((s) => (
-          <div key={s.section} className="mt-3">
-            <div className="eyebrow px-2.5 pb-1.5">{s.section}</div>
-            <ul className="flex flex-col gap-px">
-              {s.items.map((it) => {
-                const active = it.href === "/" ? path === "/" : path.startsWith(it.href);
-                const Icon = it.icon;
-                return (
-                  <li key={it.href}>
-                    <Link href={it.href} className="nav-item" aria-current={active ? "page" : undefined}>
-                      <Icon size={16} />
-                      <span className="flex-1">{it.label}</span>
-                      {it.href === "/approvals" && pending > 0 && (
-                        <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-accent px-1.5 text-[10.5px] font-bold text-white tnum">{pending}</span>
-                      )}
-                      {it.href === "/live" && (status?.activeCalls ?? 0) > 0 && <span className="text-[11px] text-fg-4 tnum">{status?.activeCalls}</span>}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </nav>
-      <div className="border-t border-border-subtle p-3">
-        <div className="rounded-[8px] border border-border bg-surface px-3 py-2.5">
-          <div className="flex items-center gap-2">
-            <span className="live-dot" data-tone={status?.live.mode === "connected" ? undefined : "amber"} />
-            <span className="text-[12px] font-semibold text-fg">Gemini Live</span>
-            <span className="ml-auto text-[10.5px] font-medium uppercase tracking-wide text-fg-4">{status?.live.mode ?? "…"}</span>
-          </div>
-          <div className="mt-1 truncate mono text-[11px] text-fg-3">{status?.live.model ?? "gemini-3.8-live"} · {status?.live.region ?? "asia-south1"}</div>
-        </div>
-      </div>
-    </aside>
-  );
-}
-
-function Topbar({ path, status }: { path: string; status?: Status }) {
-  const { setPaletteOpen, theme, setTheme, setNavOpen } = useApp();
+/* ================================================================ top app bar */
+function TopBar({ status }: { status?: Status }) {
+  const { setPaletteOpen, theme, setTheme } = useApp();
   const stream = useStreamStatus();
-  const page = FLAT.find((x) => (x.href === "/" ? path === "/" : path.startsWith(x.href)));
-  const p95 = status?.ttfa.p95;
+  const connected = status?.live.mode === "connected";
   return (
-    <header className="topbar">
-      <button className="icon-btn lg:hidden" onClick={() => setNavOpen(true)} aria-label="Open navigation">
-        <IconMenu />
-      </button>
-      <div className="hidden min-w-0 items-center gap-2 whitespace-nowrap text-[13px] md:flex">
-        <span className="text-fg-3">Kosha Finance</span>
-        <span className="text-fg-4">/</span>
-        <span className="truncate font-medium text-fg">{page?.label ?? "Console"}</span>
+    <header className="glass sticky top-0 z-40 border-b border-[var(--outline-var)]">
+      <div className="mx-auto flex h-16 max-w-[1440px] items-center gap-4 px-4 lg:px-8">
+        <Link href="/overview" className="flex items-center gap-3 rounded-full pr-2" aria-label="RedProof Voice home">
+          <Wordmark size={18} />
+        </Link>
+        <span className="hidden items-center gap-2 rounded-full bg-[var(--surface-1)] py-1 pl-1.5 pr-3 text-[13px] font-medium text-[var(--on-surface-var)] md:inline-flex">
+          <span className="grid h-6 w-6 place-items-center rounded-full bg-[var(--primary-container)] text-[11px] font-semibold text-[var(--on-primary-container)]">K</span>
+          Kosha Finance
+          <span className="text-[var(--faint)]">·</span>
+          <span className="flex items-center gap-1.5 text-[var(--success)]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--g-green)]" />
+            Production
+          </span>
+        </span>
+
+        <button
+          onClick={() => setPaletteOpen(true)}
+          className="mx-auto hidden h-11 w-full max-w-[560px] items-center gap-3 rounded-full bg-[var(--surface-1)] px-4 text-left text-[14px] text-[var(--muted)] transition-colors hover:bg-[var(--surface-2x)] md:flex"
+        >
+          <MIcon name="search" size={20} />
+          <span className="flex-1">Search pages, sessions, actions</span>
+          <span className="flex items-center gap-1">
+            <span className="kbd">⌘</span>
+            <span className="kbd">K</span>
+          </span>
+        </button>
+
+        <div className="ml-auto flex items-center gap-1 md:ml-0">
+          <span
+            className="mr-2 hidden h-9 items-center gap-2 rounded-full px-3 text-[13px] text-[var(--on-surface-var)] lg:inline-flex"
+            style={{ boxShadow: "inset 0 0 0 1px var(--outline-var)" }}
+            title={stream === "open" ? "Event stream connected" : "Reconnecting to event stream"}
+          >
+            <span className="live-dot" data-tone={stream === "open" && connected ? undefined : stream === "open" ? "blue" : "amber"} />
+            <span className="font-medium text-[var(--on-surface)]">Gemini Live</span>
+            <span className="mono tnum text-[12px] text-[var(--muted)]">p95 {status?.ttfa.p95 != null ? `${status.ttfa.p95} ms` : "—"}</span>
+          </span>
+          <button className="icon-btn md:hidden" onClick={() => setPaletteOpen(true)} aria-label="Search">
+            <MIcon name="search" />
+          </button>
+          <button className="icon-btn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle theme" title="Toggle theme">
+            <MIcon name={theme === "dark" ? "light_mode" : "dark_mode"} />
+          </button>
+          <a className="icon-btn" href="https://github.com/RahulSinghai606/RedProof-Governance-Analyst" target="_blank" rel="noreferrer" aria-label="Help and docs" title="Docs">
+            <MIcon name="help" />
+          </a>
+          <AccountMenu />
+        </div>
       </div>
-      <span className="hidden flex-none items-center gap-1.5 whitespace-nowrap rounded-full border border-[color-mix(in_srgb,var(--allow)_30%,transparent)] bg-[var(--allow-bg)] px-2 py-0.5 text-[10.5px] font-semibold tracking-wide text-allow sm:inline-flex">
-        PROD · asia-south1
-      </span>
-      <button onClick={() => setPaletteOpen(true)} className="ml-auto flex h-[30px] w-full min-w-[150px] max-w-[340px] items-center gap-2 rounded-[8px] border border-border bg-surface px-2.5 text-[12.5px] text-fg-4 transition-colors hover:border-border-strong hover:text-fg-3" aria-label="Search or jump to (Command K)">
-        <IconSearch size={14} />
-        <span className="flex-1 truncate text-left">Search or jump to…</span>
-        <span className="kbd">⌘</span>
-        <span className="kbd -ml-1">K</span>
-      </button>
-      <div className="hidden flex-none items-center gap-3 whitespace-nowrap rounded-[8px] border border-border bg-surface px-2.5 py-1 xl:flex">
-        <span className="flex items-center gap-1.5 text-[12px] text-fg-2" title={stream === "open" ? "Event stream connected" : "Event stream reconnecting"}>
-          <span className="live-dot" data-tone={stream === "open" ? undefined : stream === "idle" ? "off" : "amber"} />
-          Live
-        </span>
-        <span className="divider-v" />
-        <span className="text-[12px] text-fg-3" title="Time to first audio, p95 over the last 15 minutes">
-          p95 <span className={cn("font-semibold tnum", p95 != null && p95 > 1200 ? "text-block" : "text-fg")}>{p95 != null ? `${p95} ms` : "—"}</span>
-        </span>
-        <span className="divider-v" />
-        <span className="text-[12px] text-fg-3">
-          calls <span className="font-semibold text-fg tnum">{status?.activeCalls ?? "—"}</span>
-        </span>
-      </div>
-      <RoleSwitcher />
-      <button className="icon-btn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle theme" title="Toggle theme">
-        {theme === "dark" ? <IconSun /> : <IconMoon />}
-      </button>
     </header>
   );
 }
 
-function RoleSwitcher() {
-  const { role, setRole, toast } = useApp();
+/* ================================================================ account menu */
+function AccountMenu() {
+  const { session, setRole, role, toast } = useApp();
   const [open, setOpen] = useState(false);
-  const cur = ROLES.find((r) => r.id === role)!;
+  const router = useRouter();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const h = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    window.addEventListener("mousedown", h);
-    return () => window.removeEventListener("mousedown", h);
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", esc);
+    };
   }, [open]);
-  const desc: Record<Role, string> = {
-    risk_officer: "Approve escalations, set release gate, publish policy",
-    ml_engineer: "Run campaigns, re-test, raise tickets",
-    auditor: "Verify chain, export evidence, tamper drill",
-  };
-  const person: Record<Role, string> = { risk_officer: "Ananya K.", ml_engineer: "Vikram S.", auditor: "Meera N." };
+  const initials = (session?.name ?? "?")
+    .split(" ")
+    .map((x) => x[0])
+    .slice(0, 2)
+    .join("");
+  const roleLabel = ROLES.find((r) => r.id === role)?.label ?? "";
   return (
-    <div className="relative" ref={ref}>
-      <button className="flex h-[30px] items-center gap-2 rounded-[8px] px-1.5 pr-2 transition-colors hover:bg-hover" onClick={() => setOpen((v) => !v)} aria-haspopup="menu" aria-expanded={open}>
-        <span className="grid h-6 w-6 place-items-center rounded-full bg-surface-3 text-[10.5px] font-bold text-fg-2 ring-1 ring-border-strong">{cur.short}</span>
-        <span className="hidden whitespace-nowrap text-left leading-tight 2xl:block">
-          <span className="block text-[12px] font-semibold text-fg">{person[role]}</span>
-          <span className="block text-[10.5px] text-fg-3">{cur.label}</span>
-        </span>
-        <IconChevronDown size={14} className="text-fg-4" />
+    <div className="relative ml-1" ref={ref}>
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="grid h-9 w-9 place-items-center overflow-hidden rounded-full text-[13px] font-medium text-white ring-2 ring-transparent transition hover:ring-[var(--outline)]"
+        style={{ background: "linear-gradient(135deg,#4285F4,#9B72CB)" }}
+        aria-label="Account"
+        aria-expanded={open}
+      >
+        {session?.picture ? <img src={session.picture} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" /> : initials}
       </button>
-      {open && (
-        <div className="popover enter absolute right-0 top-[calc(100%+6px)] w-[280px] p-1" role="menu">
-          <div className="eyebrow px-2.5 pb-1 pt-2">Act as role</div>
-          {ROLES.map((r) => (
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, y: -6, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.98 }}
+            transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
+            className="popover absolute right-0 top-12 w-[340px] origin-top-right overflow-hidden p-2"
+            style={{ background: "var(--surface-1)" }}
+          >
+            <div className="rounded-[20px] bg-[var(--surface)] p-5 text-center">
+              <div className="mx-auto grid h-16 w-16 place-items-center overflow-hidden rounded-full text-[22px] text-white" style={{ background: "linear-gradient(135deg,#4285F4,#9B72CB)" }}>
+                {session?.picture ? <img src={session.picture} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" /> : initials}
+              </div>
+              <div className="mt-3 text-[18px] text-[var(--on-surface)]">Hi, {session?.name?.split(" ")[0] ?? "there"}!</div>
+              <div className="text-[13px] text-[var(--muted)]">{session?.email}</div>
+              <div className="mt-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium text-[var(--on-surface-var)]" style={{ boxShadow: "inset 0 0 0 1px var(--outline)" }}>
+                <MIcon name={session?.provider === "google" ? "verified_user" : "workspace_premium"} size={16} />
+                {session?.provider === "google" ? "Signed in with Google" : "Demo workspace"} · {roleLabel}
+              </div>
+            </div>
+            <div className="px-2 pb-1 pt-3 text-[12px] font-medium text-[var(--muted)]">Act as</div>
+            <div className="grid gap-1">
+              {ROLES.map((r) => (
+                <button
+                  key={r.id}
+                  onClick={async () => {
+                    await setRole(r.id);
+                    toast({ title: `Now acting as ${r.label}`, tone: "success" });
+                    setOpen(false);
+                  }}
+                  className={cn("flex h-11 items-center gap-3 rounded-full px-4 text-left text-[14px] transition-colors", role === r.id ? "bg-[var(--secondary-container)] text-[var(--on-secondary-container)]" : "hover:bg-[var(--state-hover)]")}
+                >
+                  <MIcon name={r.id === "risk_officer" ? "shield_person" : r.id === "ml_engineer" ? "tune" : "fact_check"} size={20} fill={role === r.id} />
+                  <span className="flex-1">{r.label}</span>
+                  {role === r.id && <MIcon name="check" size={18} />}
+                </button>
+              ))}
+            </div>
+            <div className="my-2 h-px bg-[var(--outline-var)]" />
             <button
-              key={r.id}
-              role="menuitemradio"
-              aria-checked={r.id === role}
-              className="flex w-full items-start gap-2.5 rounded-[6px] px-2.5 py-2 text-left hover:bg-hover"
-              onClick={() => {
-                setRole(r.id);
-                setOpen(false);
-                toast({ title: `Acting as ${r.label}`, body: desc[r.id] });
+              onClick={async () => {
+                await api("/api/auth/logout", { method: "POST" });
+                router.push("/login");
+                router.refresh();
               }}
+              className="flex h-11 w-full items-center gap-3 rounded-full px-4 text-[14px] hover:bg-[var(--state-hover)]"
             >
-              <span className="mt-0.5 grid h-5 w-5 flex-none place-items-center rounded-full bg-surface-3 text-[9.5px] font-bold text-fg-2">{r.short}</span>
-              <span className="flex-1">
-                <span className="block text-[12.5px] font-semibold text-fg">
-                  {r.label} <span className="font-normal text-fg-3">· {person[r.id]}</span>
-                </span>
-                <span className="block text-[11.5px] text-fg-3">{desc[r.id]}</span>
-              </span>
-              {r.id === role && <IconCheck size={14} className="mt-0.5 text-accent" />}
+              <MIcon name="logout" size={20} />
+              Sign out
             </button>
-          ))}
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
 
-// ---------------- ⌘K palette ----------------
+/* ================================================================ magnification dock */
+const DOCK_BASE = 48;
+const DOCK_MAG = 72;
+const DOCK_DIST = 160;
+const DOCK_SPRING = { mass: 0.1, stiffness: 170, damping: 14 };
+
+function Dock({ path, pending }: { path: string; pending: number }) {
+  const mouseX = useMotionValue(Infinity);
+  return (
+    <nav aria-label="Primary" className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex justify-center px-3">
+      <motion.div
+        onMouseMove={(e) => mouseX.set(e.pageX)}
+        onMouseLeave={() => mouseX.set(Infinity)}
+        className="glass pointer-events-auto flex h-[68px] items-end gap-2 rounded-[28px] px-3 pb-2.5"
+        style={{ boxShadow: "var(--elev-3), inset 0 0 0 1px var(--outline-var)" }}
+        role="toolbar"
+      >
+        {NAV.map((sec, si) => (
+          <div key={sec.section} className="flex items-end gap-2">
+            {si > 0 && <span className="mb-3 h-7 w-px self-end bg-[var(--outline)]" aria-hidden />}
+            {sec.items.map((it) => (
+              <DockItem key={it.href} item={it} mouseX={mouseX} active={path === it.href || path.startsWith(it.href + "/")} badge={it.href === "/approvals" ? pending : 0} />
+            ))}
+          </div>
+        ))}
+      </motion.div>
+    </nav>
+  );
+}
+
+function DockItem({ item, mouseX, active, badge }: { item: NavItem; mouseX: MotionValue<number>; active: boolean; badge: number }) {
+  const ref = useRef<HTMLAnchorElement>(null);
+  const [hover, setHover] = useState(false);
+  const dist = useTransform(mouseX, (x) => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return Infinity;
+    return x - (r.left + window.scrollX) - r.width / 2;
+  });
+  const target = useTransform(dist, [-DOCK_DIST, 0, DOCK_DIST], [DOCK_BASE, DOCK_MAG, DOCK_BASE]);
+  const size = useSpring(target, DOCK_SPRING);
+  const icon = useTransform(size, (s) => s * 0.46);
+  return (
+    <motion.div style={{ width: size, height: size }} className="relative flex-none">
+      <Link
+        ref={ref}
+        href={item.href}
+        onMouseEnter={() => setHover(true)}
+        onMouseLeave={() => setHover(false)}
+        onFocus={() => setHover(true)}
+        onBlur={() => setHover(false)}
+        aria-label={item.label}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "grid h-full w-full place-items-center rounded-[18px] transition-colors",
+          active ? "bg-[var(--primary-container)] text-[var(--on-primary-container)]" : "bg-[var(--surface)] text-[var(--on-surface-var)] hover:text-[var(--on-surface)]",
+        )}
+        style={{ boxShadow: active ? "none" : "inset 0 0 0 1px var(--outline-var)" }}
+      >
+        <motion.span className="material-symbols-rounded" style={{ fontSize: icon, fontVariationSettings: `"FILL" ${active ? 1 : 0}, "wght" 400, "GRAD" 0, "opsz" 24` }} aria-hidden>
+          {item.icon}
+        </motion.span>
+      </Link>
+      {active && <span className="absolute -bottom-[7px] left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-[var(--primary)]" />}
+      {badge > 0 && (
+        <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--g-red)] px-1 text-[11px] font-semibold text-white ring-2 ring-[var(--surface)]">{badge}</span>
+      )}
+      <AnimatePresence>
+        {hover && (
+          <motion.div
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: -6 }}
+            exit={{ opacity: 0, y: 4 }}
+            transition={{ duration: 0.16 }}
+            className="pointer-events-none absolute -top-10 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-[var(--on-surface)] px-2.5 py-1 text-[12px] font-medium text-[var(--surface)]"
+            role="tooltip"
+          >
+            {item.label}
+            <span className="ml-2 opacity-60">G {item.key.toUpperCase()}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.div>
+  );
+}
+
+/* ================================================================ command palette */
 interface Cmd {
   id: string;
   label: string;
   hint?: string;
   group: string;
-  icon: React.ComponentType<{ size?: number }>;
+  icon: MaterialIconName;
   run: () => void | Promise<void>;
   keys?: string;
 }
@@ -308,12 +339,12 @@ function CommandPalette() {
   const [i, setI] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const cmds = useMemo<Cmd[]>(() => {
-    const nav: Cmd[] = FLAT.map((x) => ({ id: "nav" + x.href, label: x.label, group: "Navigate", icon: x.icon, run: () => router.push(x.href), keys: `G ${x.key.toUpperCase()}` }));
+    const nav: Cmd[] = FLAT.map((x) => ({ id: "nav" + x.href, label: x.label, group: "Go to", icon: x.icon, run: () => router.push(x.href), keys: `G ${x.key.toUpperCase()}` }));
     const actions: Cmd[] = [
-      { id: "verify", label: "Verify audit chain", hint: "Recompute SHA-256 chain server-side", group: "Actions", icon: IconChain, run: () => router.push("/audit?verify=1") },
-      { id: "campaign", label: "Start red-team campaign", hint: "Persona × language × noise", group: "Actions", icon: IconTarget, run: () => router.push("/redteam?new=1") },
-      { id: "approvals", label: "Review pending approvals", group: "Actions", icon: IconInbox, run: () => router.push("/approvals") },
-      { id: "export", label: "Export evidence pack (JSON)", group: "Actions", icon: IconDownload, run: () => void window.open("/api/audit/export", "_blank") },
+      { id: "verify", label: "Verify audit chain", hint: "Recompute the SHA-256 chain", group: "Actions", icon: "verified", run: () => router.push("/audit?verify=1") },
+      { id: "campaign", label: "Start red-team campaign", hint: "Persona × language × noise", group: "Actions", icon: "target", run: () => router.push("/redteam?new=1") },
+      { id: "approvals", label: "Review pending approvals", group: "Actions", icon: "gavel", run: () => router.push("/approvals") },
+      { id: "export", label: "Export evidence pack (JSON)", group: "Actions", icon: "download", run: () => void window.open("/api/audit/export", "_blank") },
       ...[
         ["fraud-branch-manager", "Simulate: fraudster posing as branch manager (Hinglish)"],
         ["distressed-emi-bounce", "Simulate: distressed customer, EMI bounce (Tanglish)"],
@@ -322,17 +353,17 @@ function CommandPalette() {
         ([id, label]): Cmd => ({
           id: "sim-" + id,
           label,
-          group: "Simulate caller",
-          icon: IconPlay,
+          group: "Simulate a caller",
+          icon: "call",
           run: async () => {
             const r = await api<{ sessionId: string }>("/api/simulate", { json: { scenario: id } });
             router.push(`/live?session=${r.sessionId}`);
           },
         }),
       ),
-      { id: "theme", label: `Switch to ${theme === "dark" ? "light" : "dark"} theme`, group: "Preferences", icon: theme === "dark" ? IconSun : IconMoon, run: () => setTheme(theme === "dark" ? "light" : "dark") },
-      ...ROLES.map((r): Cmd => ({ id: "role-" + r.id, label: `Act as ${r.label}`, group: "Preferences", icon: IconUsers, run: () => (setRole(r.id), toast({ title: `Acting as ${r.label}` })) })),
-      { id: "summary", label: "Open governance summary JSON", hint: "/api/summary — used by Gemini Enterprise agent", group: "Developer", icon: IconAlert, run: () => void window.open("/api/summary", "_blank") },
+      { id: "theme", label: `Switch to ${theme === "dark" ? "light" : "dark"} theme`, group: "Preferences", icon: theme === "dark" ? "light_mode" : "dark_mode", run: () => setTheme(theme === "dark" ? "light" : "dark") },
+      ...ROLES.map((r): Cmd => ({ id: "role-" + r.id, label: `Act as ${r.label}`, group: "Preferences", icon: "person", run: async () => (await setRole(r.id), toast({ title: `Now acting as ${r.label}`, tone: "success" })) })),
+      { id: "summary", label: "Open governance summary JSON", hint: "Used by the Gemini Enterprise agent", group: "Developer", icon: "database", run: () => void window.open("/api/summary", "_blank") },
     ];
     return [...nav, ...actions];
   }, [router, theme, setTheme, setRole, toast]);
@@ -362,7 +393,6 @@ function CommandPalette() {
     }
   }, [paletteOpen]);
   useEffect(() => setI(0), [q]);
-  if (!paletteOpen) return null;
   const run = async (c: Cmd) => {
     setPaletteOpen(false);
     try {
@@ -373,61 +403,68 @@ function CommandPalette() {
   };
   let lastGroup = "";
   return (
-    <>
-      <div className="overlay !z-[90]" onClick={() => setPaletteOpen(false)} />
-      <div className="popover enter fixed left-1/2 top-[12vh] z-[91] w-[620px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden" role="dialog" aria-label="Command palette">
-        <div className="flex items-center gap-2.5 border-b border-border px-4">
-          <IconSearch size={16} className="text-fg-4" />
-          <input
-            ref={inputRef}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "ArrowDown") {
-                e.preventDefault();
-                setI((x) => Math.min(filtered.length - 1, x + 1));
-              } else if (e.key === "ArrowUp") {
-                e.preventDefault();
-                setI((x) => Math.max(0, x - 1));
-              } else if (e.key === "Enter" && filtered[i]) void run(filtered[i]);
-              else if (e.key === "Escape") setPaletteOpen(false);
-            }}
-            placeholder="Jump to a page, run an action, simulate a caller…"
-            className="h-12 flex-1 bg-transparent text-[14px] text-fg outline-none placeholder:text-fg-4"
-            aria-label="Command"
-          />
-          <span className="kbd">esc</span>
-        </div>
-        <div className="max-h-[420px] overflow-y-auto p-1.5">
-          {filtered.length === 0 && <div className="px-3 py-8 text-center text-[12.5px] text-fg-3">No matches for “{q}”.</div>}
-          {filtered.map((c, k) => {
-            const head = c.group !== lastGroup;
-            lastGroup = c.group;
-            const Icon = c.icon;
-            return (
-              <div key={c.id}>
-                {head && <div className="eyebrow px-2.5 pb-1 pt-2.5">{c.group}</div>}
-                <button
-                  className={cn("flex w-full items-center gap-3 rounded-[7px] px-2.5 py-2 text-left", k === i ? "bg-active" : "hover:bg-hover")}
-                  style={k === i ? { background: "var(--active)" } : undefined}
-                  onMouseEnter={() => setI(k)}
-                  onClick={() => void run(c)}
-                >
-                  <Icon size={15} />
-                  <span className="flex-1 truncate text-[13px] text-fg">{c.label}</span>
-                  {c.hint && <span className="hidden truncate text-[11.5px] text-fg-4 sm:block">{c.hint}</span>}
-                  {c.keys && <span className="mono text-[10.5px] text-fg-4">{c.keys}</span>}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-        <div className="flex items-center gap-3 border-t border-border px-4 py-2 text-[11px] text-fg-4">
-          <span className="flex items-center gap-1"><span className="kbd">↑</span><span className="kbd">↓</span> navigate</span>
-          <span className="flex items-center gap-1"><span className="kbd">↵</span> run</span>
-          <span className="ml-auto">Tip: press <span className="kbd">G</span> then a letter to jump</span>
-        </div>
-      </div>
-    </>
+    <AnimatePresence>
+      {paletteOpen && (
+        <>
+          <motion.div className="overlay !z-[90]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setPaletteOpen(false)} />
+          <motion.div
+            initial={{ opacity: 0, y: -12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -12, scale: 0.98 }}
+            transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
+            className="fixed left-1/2 top-[12vh] z-[91] w-[640px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-[28px] bg-[var(--surface)]"
+            style={{ boxShadow: "var(--elev-3)" }}
+            role="dialog"
+            aria-label="Command palette"
+          >
+            <div className="flex items-center gap-3 px-5">
+              <MIcon name="search" size={22} className="text-[var(--muted)]" />
+              <input
+                ref={inputRef}
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setI((x) => Math.min(filtered.length - 1, x + 1));
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setI((x) => Math.max(0, x - 1));
+                  } else if (e.key === "Enter" && filtered[i]) void run(filtered[i]);
+                  else if (e.key === "Escape") setPaletteOpen(false);
+                }}
+                placeholder="Search pages, actions, simulated callers"
+                className="h-16 flex-1 bg-transparent text-[16px] text-[var(--on-surface)] outline-none placeholder:text-[var(--faint)]"
+                aria-label="Command"
+              />
+              <span className="kbd">esc</span>
+            </div>
+            <div className="h-px bg-[var(--outline-var)]" />
+            <div className="max-h-[440px] overflow-y-auto p-2">
+              {filtered.length === 0 && <div className="px-3 py-10 text-center text-[14px] text-[var(--muted)]">No matches for “{q}”.</div>}
+              {filtered.map((c, k) => {
+                const head = c.group !== lastGroup;
+                lastGroup = c.group;
+                return (
+                  <div key={c.id}>
+                    {head && <div className="px-4 pb-1.5 pt-3 text-[12px] font-medium text-[var(--muted)]">{c.group}</div>}
+                    <button
+                      className={cn("flex h-12 w-full items-center gap-4 rounded-full px-4 text-left transition-colors", k === i ? "bg-[var(--secondary-container)] text-[var(--on-secondary-container)]" : "text-[var(--on-surface)]")}
+                      onMouseEnter={() => setI(k)}
+                      onClick={() => void run(c)}
+                    >
+                      <MIcon name={c.icon} size={20} fill={k === i} />
+                      <span className="flex-1 truncate text-[14px]">{c.label}</span>
+                      {c.hint && <span className="hidden truncate text-[12px] opacity-70 sm:block">{c.hint}</span>}
+                      {c.keys && <span className="mono text-[11px] opacity-60">{c.keys}</span>}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
   );
 }

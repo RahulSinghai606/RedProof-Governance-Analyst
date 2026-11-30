@@ -443,7 +443,7 @@ function GateStrip({ gate }: { gate: RedTeamData["gate"] }) {
           </span>
         ))}
         {allOk && gate.status !== "PASS" && (
-          <Link href="/" className="btn btn-sm btn-allow">
+          <Link href="/overview" className="btn btn-sm btn-allow">
             All criteria pass — set gate on Overview <IconArrowUpRight size={12} />
           </Link>
         )}
@@ -719,7 +719,7 @@ function FindingDrawer({
               ))}
             </div>
             {f.status === "fixed" && f.severity === "critical" && (
-              <Link href="/" className="mt-2.5 inline-flex items-center gap-1 text-[12px] font-medium text-allow hover:underline">
+              <Link href="/overview" className="mt-2.5 inline-flex items-center gap-1 text-[12px] font-medium text-allow hover:underline">
                 Release-gate criterion “No open critical findings” now passes → Overview <IconArrowUpRight size={12} />
               </Link>
             )}

@@ -5,6 +5,12 @@ export function json(data: unknown, init: ResponseInit = {}) {
   return Response.json(data, { ...init, headers: { "Cache-Control": "no-store", ...(init.headers ?? {}) } });
 }
 
+/** Role: a signed-in session wins; otherwise the header (API clients such as the Gemini Enterprise agent). */
+export async function sessionOf(req: Request) {
+  const { readCookie, verifySession } = await import("./session");
+  return verifySession(readCookie(req.headers.get("cookie")));
+}
+
 export function roleOf(req: Request): Role {
   const r = req.headers.get(ROLE_HEADER);
   return r === "ml_engineer" || r === "auditor" || r === "risk_officer" ? r : "risk_officer";
