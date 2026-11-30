@@ -50,6 +50,12 @@ export function LoginClient({ next, personas, googleClientId }: { next: string; 
         await new Promise((res) => setTimeout(res, 700)); // let the loader breathe
         // Full navigation: client-router caches made before sign-in would replay the auth redirect.
         window.location.replace(next);
+        // Watchdog: never leave the user on a spinner.
+        setTimeout(() => window.location.assign(next), 8000);
+        setTimeout(() => {
+          setBusy(null);
+          setErr("The console is taking longer than usual to open. Check your connection and try again.");
+        }, 15000);
       } catch (e) {
         setBusy(null);
         setErr((e as Error).message === "invalid_token" ? "Google could not verify that sign-in. Please try again." : "Sign-in failed. Please try again.");
