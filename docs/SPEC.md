@@ -1,6 +1,6 @@
 # RedProof Voice — Governance Control Plane for Enterprise Voice AI
 
-Build with Google Gemini 2026 · PS04 Open Innovation (Real-World Voice AI) · Rahul Singh
+Build with Google Gemini 2026 · PS04 Open Innovation (Real-World Voice AI) · Kellton (Amit Kumar Shrivastav, Rahul Singh)
 
 ## One line
 Every bank, insurer and NBFC is putting Gemini-class voice agents on its phone lines. RedProof Voice is the

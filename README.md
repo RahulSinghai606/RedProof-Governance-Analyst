@@ -10,7 +10,7 @@
 [![Gemini Live](https://img.shields.io/badge/Gemini%20Live-gemini--3.8--live-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white)](#gemini-on-google-cloud)
 [![Gemini Enterprise](https://img.shields.io/badge/Gemini%20Enterprise-ADK%20agent-34A853?style=for-the-badge&logo=googlegemini&logoColor=white)](#gemini-enterprise-the-governance-analyst)
 
-Build with Google Gemini 2026 · **PS04 Open Innovation: Real-World Voice AI** · by Rahul Singh
+Build with Google Gemini 2026 · **PS04 Open Innovation: Real-World Voice AI** · by Kellton
 
 [Live demo](https://redproof-voice-295206105651.asia-south1.run.app) · [Architecture](#architecture) · [PS04 checklist](#ps04-requirements-and-where-we-meet-them) · [Measured results](#measured-results) · [Run it](#run-it-locally)
 
@@ -208,7 +208,8 @@ docs/                      architecture diagram, screenshots, spec, voice-engine
 
 ## Team
 
-**Rahul Singh**: AI research engineer working on LLM-agent security. First author of *RobustAgent* (prompt-injection recovery for AI agents), 1st prize at SEBI Securities Market TechSprint 2026 (NIYAMA), builds production GenAI agents for BFSI clients. M.Tech, IIT Jodhpur.
+- **Amit Kumar Shrivastav** · Director, Product Management | Global Head, AI Practice, CoE & GTM · Kellton
+- **Rahul Singh** · Senior Solutions Consultant · Kellton
 
 ---
 
