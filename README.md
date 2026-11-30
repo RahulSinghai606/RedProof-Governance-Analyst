@@ -12,7 +12,7 @@
 
 Build with Google Gemini 2026 · **PS04 Open Innovation: Real-World Voice AI** · by Kellton
 
-[Live demo](https://redproof-voice-295206105651.asia-south1.run.app) · [Architecture](#architecture) · [PS04 checklist](#ps04-requirements-and-where-we-meet-them) · [Measured results](#measured-results) · [Run it](#run-it-locally)
+[Live demo](https://redproof-voice-295206105651.asia-south1.run.app) · [Demo video (2 min)](https://drive.google.com/file/d/1fU2_YbzGeLEq9TXlcPROcR0VPgSyUb9g/view?usp=sharing) · [Architecture](#architecture) · [PS04 checklist](#ps04-requirements-and-where-we-meet-them) · [Measured results](#measured-results) · [Run it](#run-it-locally)
 
 </div>
 
