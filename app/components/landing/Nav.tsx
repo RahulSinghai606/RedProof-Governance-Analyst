@@ -50,7 +50,7 @@ export function Nav() {
             <Link href="/login" className="lp-btn lp-btn-sm lp-btn-ghost lp-nav-signin">
               Sign in
             </Link>
-            <Link href="/overview" className="lp-btn lp-btn-sm lp-btn-fill">
+            <Link href="/overview" prefetch={false} className="lp-btn lp-btn-sm lp-btn-fill">
               Open console <Arrow />
             </Link>
             <button type="button" className="lp-nav-menu" aria-expanded={open} aria-controls="lp-sheet" aria-label={open ? "Close menu" : "Open menu"} onClick={() => setOpen((o) => !o)}>

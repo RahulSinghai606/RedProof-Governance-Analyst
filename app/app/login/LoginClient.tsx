@@ -2,7 +2,6 @@
 import Link from "next/link";
 import Script from "next/script";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { Wordmark } from "@/components/brand/Logo";
 import { LoadingScreen } from "@/components/brand/Loader";
@@ -35,7 +34,6 @@ const ROLE_ICON: Record<Role, "shield_person" | "tune" | "fact_check"> = { risk_
 const ROLE_TINT: Record<Role, string> = { risk_officer: "#4285F4", ml_engineer: "#34A853", auditor: "#FBBC04" };
 
 export function LoginClient({ next, personas, googleClientId }: { next: string; personas: Persona[]; googleClientId: string | null }) {
-  const router = useRouter();
   const [pick, setPick] = useState(personas[0].id);
   const [busy, setBusy] = useState<null | string>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -49,22 +47,18 @@ export function LoginClient({ next, personas, googleClientId }: { next: string; 
       try {
         const r = await req();
         if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error ?? `HTTP ${r.status}`);
-        await new Promise((res) => setTimeout(res, 900)); // let the loader breathe; the console prefetches meanwhile
-        router.replace(next);
-        router.refresh();
+        await new Promise((res) => setTimeout(res, 700)); // let the loader breathe
+        // Full navigation: client-router caches made before sign-in would replay the auth redirect.
+        window.location.replace(next);
       } catch (e) {
         setBusy(null);
         setErr((e as Error).message === "invalid_token" ? "Google could not verify that sign-in. Please try again." : "Sign-in failed. Please try again.");
       }
     },
-    [next, router],
+    [next],
   );
 
   const persona = personas.find((p) => p.id === pick)!;
-
-  useEffect(() => {
-    router.prefetch(next);
-  }, [next, router]);
 
   useEffect(() => {
     if (!gReady || !googleClientId || !window.google || !gbtn.current) return;

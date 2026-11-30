@@ -181,7 +181,7 @@ export function Pricing() {
               ))}
             </ul>
             <div className="mt-10">
-              <Link href="/overview" className="lp-btn lp-btn-ink">
+              <Link href="/overview" prefetch={false} className="lp-btn lp-btn-ink">
                 Open the console <Arrow />
               </Link>
             </div>

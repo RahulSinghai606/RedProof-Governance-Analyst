@@ -116,7 +116,7 @@ export function Hero() {
           tamper-evident audit trail.
         </motion.p>
         <motion.div className="lp-hero-ctas" {...rise(0.62)}>
-          <Link href="/overview" className="lp-btn lp-btn-fill lp-btn-cta">
+          <Link href="/overview" prefetch={false} className="lp-btn lp-btn-fill lp-btn-cta">
             Open the console <Arrow />
           </Link>
           <a href="#how" className="lp-btn lp-btn-ghost">

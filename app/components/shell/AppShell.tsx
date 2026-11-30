@@ -222,8 +222,7 @@ function AccountMenu() {
             <button
               onClick={async () => {
                 await api("/api/auth/logout", { method: "POST" });
-                router.push("/login");
-                router.refresh();
+                window.location.replace("/login");
               }}
               className="flex h-11 w-full items-center gap-3 rounded-full px-4 text-[14px] hover:bg-[var(--state-hover)]"
             >
