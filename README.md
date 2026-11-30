@@ -6,13 +6,13 @@
 
 **Gemini Live voice agents that speak the way India speaks, governed turn by turn.**
 
-[![Live demo](https://img.shields.io/badge/Live%20demo-Cloud%20Run%20·%20asia--south1-E5484D?style=for-the-badge&logo=googlecloud&logoColor=white)](https://redproof-voice-295206105651.asia-south1.run.app)
+[![Live demo](https://img.shields.io/badge/Live%20demo-redproof--voice.vercel.app-E5484D?style=for-the-badge&logo=googlecloud&logoColor=white)](https://redproof-voice.vercel.app)
 [![Gemini Live](https://img.shields.io/badge/Gemini%20Live-gemini--3.8--live-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white)](#gemini-on-google-cloud)
 [![Gemini Enterprise](https://img.shields.io/badge/Gemini%20Enterprise-ADK%20agent-34A853?style=for-the-badge&logo=googlegemini&logoColor=white)](#gemini-enterprise-the-governance-analyst)
 
 Build with Google Gemini 2026 · **PS04 Open Innovation: Real-World Voice AI** · by Kellton
 
-[Live demo](https://redproof-voice-295206105651.asia-south1.run.app) · [Demo video (2 min)](https://drive.google.com/file/d/1fU2_YbzGeLEq9TXlcPROcR0VPgSyUb9g/view?usp=sharing) · [Architecture](#architecture) · [PS04 checklist](#ps04-requirements-and-where-we-meet-them) · [Measured results](#measured-results) · [Run it](#run-it-locally)
+[Live demo](https://redproof-voice.vercel.app) · [Demo video (2 min)](https://drive.google.com/file/d/1fU2_YbzGeLEq9TXlcPROcR0VPgSyUb9g/view?usp=sharing) · [Architecture](#architecture) · [PS04 checklist](#ps04-requirements-and-where-we-meet-them) · [Measured results](#measured-results) · [Run it](#run-it-locally)
 
 </div>
 

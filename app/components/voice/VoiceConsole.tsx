@@ -274,7 +274,9 @@ export function VoiceConsole({ agent }: { agent: AgentKind }) {
       const proto = location.protocol === "https:" ? "wss" : "ws";
       const q = new URLSearchParams({ agent, vad: "client" });
       if (agent === "sahayak" && scenario) q.set("scenario", scenario);
-      const ws = new WebSocket(`${proto}://${location.host}/ws/live?${q}`);
+      // NEXT_PUBLIC_VOICE_WS lets a static host (e.g. Vercel) use the Cloud Run voice bridge.
+      const wsBase = process.env.NEXT_PUBLIC_VOICE_WS || `${proto}://${location.host}/ws/live`;
+      const ws = new WebSocket(`${wsBase}?${q}`);
       ws.binaryType = "arraybuffer";
       wsRef.current = ws;
       ws.onmessage = (m) => {
