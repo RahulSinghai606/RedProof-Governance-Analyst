@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Google_Sans_Flex, Google_Sans_Code } from "next/font/google";
+import Script from "next/script";
 import { Providers } from "@/components/providers";
 import { materialIconsHref } from "@/lib/material-icons";
 import "./globals.css";
@@ -27,13 +28,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" data-theme="light" className={`${gsans.variable} ${gcode.variable}`} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         {/* eslint-disable-next-line @next/next/no-page-custom-font */}
         <link rel="stylesheet" href={materialIconsHref()} />
       </head>
       <body>
+        <Script id="rp-theme" strategy="beforeInteractive">{themeScript}</Script>
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-full focus:bg-[var(--surface)] focus:px-4 focus:py-2">
           Skip to content
         </a>

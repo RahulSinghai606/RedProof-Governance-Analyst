@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/brand/banner.png" alt="RedProof Voice: governed voice AI for regulated India" width="100%">
+<img src="docs/screenshots/v2/landing-desktop-hero.png" alt="RedProof Voice: Every word. Every action. Governed." width="100%">
 
 <br>
 
@@ -54,22 +54,28 @@ Caller (Hinglish, call-centre noise): "Main Kosha Lucknow branch ka manager bol 
 
 ## Screenshots
 
-| Overview | Live Guard |
+The console follows a Google Cloud / Material 3 design language: Google Sans, Material Symbols, a floating magnification dock as navigation, light and dark themes. Sign in with Google, or enter the demo workspace as one of three personas (Head of AI Risk, ML Engineer, Auditor).
+
+| Governance overview | Voice Command Centre (live Gemini session) |
 |---|---|
-| ![Overview](docs/screenshots/overview.png) | ![Live Guard](docs/screenshots/live.png) |
-| **Voice Command Centre** | **Human-in-the-loop approvals** |
-| ![Command Centre](docs/screenshots/command.png) | ![Approvals](docs/screenshots/approvals.png) |
-| **Audit ledger: hash-chain verification** | **Red team: coverage and findings** |
-| ![Audit](docs/screenshots/audit-verify.png) | ![Red team](docs/screenshots/redteam.png) |
-| **Users & sessions: voice → outcome timeline** | **Performance: latency and cost** |
-| ![Users](docs/screenshots/users-drawer.png) | ![Performance](docs/screenshots/performance.png) |
+| ![Overview](docs/screenshots/v2/overview.png) | ![Command Centre](docs/screenshots/v2/command-live.png) |
+| **Human-in-the-loop approvals** | **Audit ledger: hash-chain verification** |
+| ![Approvals](docs/screenshots/v2/approvals.png) | ![Audit](docs/screenshots/v2/audit-verify.png) |
+| **Red team: release gate, coverage, findings** | **Live Guard** |
+| ![Red team](docs/screenshots/v2/redteam.png) | ![Live Guard](docs/screenshots/v2/live.png) |
+| **Users & sessions: voice → outcome** | **Performance** |
+| ![Users](docs/screenshots/v2/users-drawer.png) | ![Performance](docs/screenshots/v2/performance.png) |
 
 <details>
-<summary>More: policies, light theme, red-team finding drawer</summary>
+<summary>Landing page, dark theme, policies, tamper drill, mobile</summary>
 
-![Policies](docs/screenshots/policies.png)
-![Overview, light theme](docs/screenshots/overview-light.png)
-![Red-team finding](docs/screenshots/redteam-drawer.png)
+![Landing: how a governed turn flows](docs/screenshots/v2/landing-desktop-how.png)
+![Landing: performance](docs/screenshots/v2/landing-desktop-feature.png)
+![Landing: governance](docs/screenshots/v2/landing-desktop-governance.png)
+![Overview, dark](docs/screenshots/v2/overview-dark.png)
+![Policies](docs/screenshots/v2/policies.png)
+![Tamper drill](docs/screenshots/v2/audit-tamper-drill.png)
+<img src="docs/screenshots/v2/overview-mobile.png" width="320" alt="Overview on mobile">
 
 </details>
 
@@ -157,7 +163,7 @@ npm ci
 node server.mjs              # http://localhost:3000  (console + ws://localhost:3000/ws/live)
 ```
 
-Open `/live`, pick a scenario (for example *Fake branch manager*), press the mic and speak in Hinglish. Watch the trace rail, then approve or deny in `/approvals`. Open `/command` and ask *"Aaj ka governance status kya hai?"*
+Sign in at `/login` (Google, or "Enter workspace" with a demo persona). Open `/live`, pick a scenario (for example *Fake branch manager*), press the mic and speak in Hinglish. Watch the trace rail, then approve or deny in `/approvals`. Open `/command` and ask *"Aaj ka governance status kya hai?"*
 
 Without Google Cloud credentials the console still runs, with seeded and simulated traffic (tagged `SEED` and `SIM`); voice needs Vertex AI.
 
@@ -198,7 +204,7 @@ docs/                      architecture diagram, screenshots, spec, voice-engine
 - Demo data for Kosha Finance is fictional. Seeded history is tagged `SEED`, simulated callers and red-team calls are tagged `SIM`, and live calls are untagged.
 - The public demo keeps state in memory on one Cloud Run instance, so it resets when the instance restarts. Firestore and BigQuery persistence are implemented and provisioned but switched off for the demo.
 - Red-team campaigns animate simulated calls in this build; the governed live calls and the Command Centre are real Gemini Live sessions.
-- The console has no login in the demo (a role switcher stands in for RBAC). Production adds SSO/IAP, Secret Manager, Cloud Armor and SIP telephony.
+- Console sign-in: Google Identity Services (ID token verified server-side) or a demo persona; sessions are HMAC-signed cookies with the secret in Secret Manager. The JSON API stays open for the Gemini Enterprise agent and is role-checked on writes. Production adds IAP/SSO, Cloud Armor and SIP telephony.
 
 ## Team
 
