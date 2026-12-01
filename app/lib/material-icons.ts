@@ -15,6 +15,8 @@ export const MATERIAL_ICONS = [
   // govern pages (redteam / audit / users / performance / policies)
   "visibility_off", "bug_report", "science", "key", "inventory_2", "auto_delete", "admin_panel_settings", "upload", "psychology", "person_search", "query_stats", "savings", "lock_open", "sync", "grid_view", "construction", "account_tree", "smart_toy", "replay", "dns", "edit_note",
   "menu", "how_to_reg", "cloud",
+  // auditor view
+  "privacy_tip", "fingerprint",
 ] as const;
 export type MaterialIconName = (typeof MATERIAL_ICONS)[number];
 

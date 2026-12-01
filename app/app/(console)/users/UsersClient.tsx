@@ -14,7 +14,7 @@ import { MIcon } from "@/components/ui/MIcon";
 import type { MaterialIconName } from "@/lib/material-icons";
 import { groupTurns } from "@/components/trace/SessionTimeline";
 
-interface CallerRow {
+export interface CallerRow {
   callerId: string;
   region: string;
   lang: Lang;
@@ -354,7 +354,7 @@ export function UsersClient({ initial }: { initial: Initial }) {
 }
 
 // ---------------------------------------------------------------------------------------------
-function ConsentChip({ c }: { c: CallerRow["consent"] }) {
+export function ConsentChip({ c }: { c: CallerRow["consent"] }) {
   return c === "granted" ? (
     <StatusChip tone="success" icon="check_circle">
       Granted
@@ -370,7 +370,7 @@ function ConsentChip({ c }: { c: CallerRow["consent"] }) {
   );
 }
 
-function Retention({ c }: { c: CallerRow }) {
+export function Retention({ c }: { c: CallerRow }) {
   if (c.consent === "withdrawn")
     return (
       <StatusChip tone="error" icon="auto_delete" size="sm">
@@ -391,7 +391,7 @@ function Retention({ c }: { c: CallerRow }) {
   );
 }
 
-function DecisionCounts({ decisions, size = "sm" }: { decisions: SessionSummary["decisions"]; size?: "sm" | "md" }) {
+export function DecisionCounts({ decisions, size = "sm" }: { decisions: SessionSummary["decisions"]; size?: "sm" | "md" }) {
   const entries = Object.entries(decisions) as [Decision, number | undefined][];
   if (!entries.length) return <span className="text-[var(--faint)]">—</span>;
   return (
@@ -622,7 +622,7 @@ function LatestCall({ sessionId }: { sessionId: string }) {
   return <TraceStepper events={data.events} limit={1} />;
 }
 
-function SessionSheet({ sessionId, onClose }: { sessionId: string | null; onClose: () => void }) {
+export function SessionSheet({ sessionId, onClose }: { sessionId: string | null; onClose: () => void }) {
   const { data, err } = useSessionTrace(sessionId);
   const dur = data ? (data.endedAt ?? data.lastAt) - data.startedAt : 0;
   return (
