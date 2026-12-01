@@ -14,6 +14,8 @@ import type { MaterialIconName } from "@/lib/material-icons";
 import { useApi } from "@/lib/useApi";
 import { useStreamStatus } from "@/lib/useTrace";
 import { cn } from "@/lib/format";
+import { PERSONAS_UI, canSee } from "@/lib/personas";
+import type { Role } from "@/lib/domain";
 
 interface NavItem {
   href: string;
@@ -39,6 +41,8 @@ export const NAV: { section: string; items: NavItem[] }[] = [
   ] },
 ];
 const FLAT: NavItem[] = NAV.flatMap((s) => s.items);
+const navFor = (role: Role) => NAV.map((s) => ({ ...s, items: s.items.filter((i) => canSee(role, i.href)) })).filter((s) => s.items.length > 0);
+const flatFor = (role: Role) => FLAT.filter((i) => canSee(role, i.href));
 
 interface Status {
   live: { model: string; region: string; mode: "connected" | "demo" };
@@ -51,6 +55,9 @@ interface Status {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
+  const { role, session } = useApp();
+  const roleRef = useRef(role);
+  roleRef.current = role;
   const { data: status } = useApi<Status>("/api/status", { refreshMs: 5000, refreshOn: { types: ["approval_request", "approval_result"] }, debounceMs: 150 });
 
   // "g" then key → navigate
@@ -65,7 +72,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         return;
       }
       if (armed && Date.now() - armed < 900) {
-        const hit = FLAT.find((x) => x.key === e.key.toLowerCase());
+        const hit = flatFor(roleRef.current).find((x) => x.key === e.key.toLowerCase());
         if (hit) router.push(hit.href);
         armed = 0;
       }
@@ -78,14 +85,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="min-h-dvh">
       <TopBar status={status} />
       <main className="page" id="main">
-        {children}
+        {!session ? <div className="grid min-h-[50vh] place-items-center text-[14px] text-[var(--muted)]">Loading your workspace…</div> : canSee(role, path) ? children : <RoleGate role={role} path={path} />}
       </main>
       <footer className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-4 gap-y-1 px-4 pb-32 text-[12px] text-[var(--muted)] lg:px-8">
         <span>RedProof Voice</span>
         <ByKellton height={12} className="text-[var(--on-surface-var)]" />
         <span>· Built with Gemini on Google Cloud · Kosha Finance is a fictional demo tenant</span>
       </footer>
-      <Dock path={path} pending={status?.pendingApprovals ?? 0} />
+      <Dock path={path} pending={status?.pendingApprovals ?? 0} role={role} />
       <CommandPalette />
     </div>
   );
@@ -93,7 +100,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
 /* ================================================================ top app bar */
 function TopBar({ status }: { status?: Status }) {
-  const { setPaletteOpen, theme, setTheme } = useApp();
+  const { setPaletteOpen, theme, setTheme, role } = useApp();
+  const { data: ledger } = useApi<{ events: { seq: number }[] }>("/api/audit?limit=1", { refreshMs: 15000 });
   const stream = useStreamStatus();
   const connected = status?.live.mode === "connected";
   return (
@@ -105,6 +113,8 @@ function TopBar({ status }: { status?: Status }) {
         <span className="hidden flex-none items-center gap-2 whitespace-nowrap rounded-full bg-[var(--surface-1)] py-1 pl-1.5 pr-3 text-[13px] font-medium text-[var(--on-surface-var)] xl:inline-flex">
           <span className="grid h-6 w-6 place-items-center rounded-full bg-[var(--primary-container)] text-[11px] font-semibold text-[var(--on-primary-container)]">K</span>
           Kosha Finance
+          <span className="text-[var(--faint)]">·</span>
+          <span className="text-[var(--on-surface)]">{PERSONAS_UI[role].view}</span>
           <span className="text-[var(--faint)]">·</span>
           <span className="flex items-center gap-1.5 text-[var(--success)]">
             <span className="h-1.5 w-1.5 rounded-full bg-[var(--g-green)]" />
@@ -125,15 +135,7 @@ function TopBar({ status }: { status?: Status }) {
         </button>
 
         <div className="ml-auto flex items-center gap-1 md:ml-0">
-          <span
-            className="mr-2 hidden h-9 flex-none items-center gap-2 whitespace-nowrap rounded-full px-3 text-[13px] text-[var(--on-surface-var)] lg:inline-flex"
-            style={{ boxShadow: "inset 0 0 0 1px var(--outline-var)" }}
-            title={stream === "open" ? "Event stream connected" : "Reconnecting to event stream"}
-          >
-            <span className="live-dot" data-tone={stream === "open" && connected ? undefined : stream === "open" ? "blue" : "amber"} />
-            <span className="font-medium text-[var(--on-surface)]">Gemini Live</span>
-            <span className="mono tnum text-[12px] text-[var(--muted)]">p95 {status?.ttfa.p95 != null ? `${status.ttfa.p95} ms` : "—"}</span>
-          </span>
+          <PersonaChip role={role} status={status} stream={stream} connected={connected} ledgerHead={ledger?.events?.[0]?.seq} />
           <button className="icon-btn md:hidden" onClick={() => setPaletteOpen(true)} aria-label="Search">
             <MIcon name="search" />
           </button>
@@ -259,14 +261,14 @@ function useCompact() {
   return compact;
 }
 
-function Dock({ path, pending }: { path: string; pending: number }) {
+function Dock({ path, pending, role }: { path: string; pending: number; role: Role }) {
   const mouseX = useMotionValue(Infinity);
   const compact = useCompact();
   if (compact) {
     return (
       <nav aria-label="Primary" className="fixed inset-x-0 bottom-3 z-50 flex justify-center px-2">
         <div className="glass flex max-w-full items-center gap-1 overflow-x-auto rounded-[24px] p-1.5" style={{ boxShadow: "var(--elev-3), inset 0 0 0 1px var(--outline-var)", scrollbarWidth: "none" }}>
-          {FLAT.map((it) => {
+          {flatFor(role).map((it) => {
             const active = path === it.href || path.startsWith(it.href + "/");
             const badge = it.href === "/approvals" ? pending : 0;
             return (
@@ -289,7 +291,7 @@ function Dock({ path, pending }: { path: string; pending: number }) {
         style={{ boxShadow: "var(--elev-3), inset 0 0 0 1px var(--outline-var)" }}
         role="toolbar"
       >
-        {NAV.map((sec, si) => (
+        {navFor(role).map((sec, si) => (
           <div key={sec.section} className="flex items-end gap-2">
             {si > 0 && <span className="mb-3 h-7 w-px self-end bg-[var(--outline)]" aria-hidden />}
             {sec.items.map((it) => (
@@ -368,13 +370,13 @@ interface Cmd {
   keys?: string;
 }
 function CommandPalette() {
-  const { paletteOpen, setPaletteOpen, setTheme, theme, setRole, toast } = useApp();
+  const { paletteOpen, setPaletteOpen, setTheme, theme, setRole, toast, role } = useApp();
   const router = useRouter();
   const [q, setQ] = useState("");
   const [i, setI] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const cmds = useMemo<Cmd[]>(() => {
-    const nav: Cmd[] = FLAT.map((x) => ({ id: "nav" + x.href, label: x.label, group: "Go to", icon: x.icon, run: () => router.push(x.href), keys: `G ${x.key.toUpperCase()}` }));
+    const nav: Cmd[] = flatFor(role).map((x) => ({ id: "nav" + x.href, label: x.label, group: "Go to", icon: x.icon, run: () => router.push(x.href), keys: `G ${x.key.toUpperCase()}` }));
     const actions: Cmd[] = [
       { id: "verify", label: "Verify audit chain", hint: "Recompute the SHA-256 chain", group: "Actions", icon: "verified", run: () => router.push("/audit?verify=1") },
       { id: "campaign", label: "Start red-team campaign", hint: "Persona × language × noise", group: "Actions", icon: "target", run: () => router.push("/redteam?new=1") },
@@ -401,7 +403,7 @@ function CommandPalette() {
       { id: "summary", label: "Open governance summary JSON", hint: "Used by the Gemini Enterprise agent", group: "Developer", icon: "database", run: () => void window.open("/api/summary", "_blank") },
     ];
     return [...nav, ...actions];
-  }, [router, theme, setTheme, setRole, toast]);
+  }, [router, theme, setTheme, setRole, toast, role]);
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
     if (!s) return cmds;
@@ -501,5 +503,60 @@ function CommandPalette() {
         </>
       )}
     </AnimatePresence>
+  );
+}
+
+/* ================================================================ persona chip + gate */
+function PersonaChip({ role, status, stream, connected, ledgerHead }: { role: Role; status?: Status; stream: string; connected: boolean; ledgerHead?: number }) {
+  const base = "mr-2 hidden h-9 flex-none items-center gap-2 whitespace-nowrap rounded-full px-3 text-[13px] text-[var(--on-surface-var)] lg:inline-flex";
+  const ring = { boxShadow: "inset 0 0 0 1px var(--outline-var)" };
+  if (role === "risk_officer") {
+    const n = status?.pendingApprovals ?? 0;
+    return (
+      <Link href="/approvals" className={base} style={ring} title="Actions waiting for your decision">
+        <span className="live-dot" data-tone={n > 0 ? "amber" : undefined} />
+        <span className="font-medium text-[var(--on-surface)]">Approvals</span>
+        <span className="mono tnum text-[12px] text-[var(--muted)]">{n} waiting</span>
+      </Link>
+    );
+  }
+  if (role === "auditor") {
+    return (
+      <Link href="/audit" className={base} style={ring} title="Hash-chained audit ledger">
+        <MIcon name="verified" size={18} className="text-[var(--success)]" />
+        <span className="font-medium text-[var(--on-surface)]">Ledger</span>
+        <span className="mono tnum text-[12px] text-[var(--muted)]">{ledgerHead != null ? `head #${ledgerHead}` : "—"}</span>
+      </Link>
+    );
+  }
+  return (
+    <span className={base} style={ring} title={stream === "open" ? "Event stream connected" : "Reconnecting to event stream"}>
+      <span className="live-dot" data-tone={stream === "open" && connected ? undefined : stream === "open" ? "blue" : "amber"} />
+      <span className="font-medium text-[var(--on-surface)]">Gemini Live</span>
+      <span className="mono tnum text-[12px] text-[var(--muted)]">p95 {status?.ttfa.p95 != null ? `${status.ttfa.p95} ms` : "—"}</span>
+    </span>
+  );
+}
+
+function RoleGate({ role, path }: { role: Role; path: string }) {
+  const { setRole } = useApp();
+  const owners = (Object.keys(PERSONAS_UI) as Role[]).filter((r) => canSee(r, path));
+  const label = FLAT.find((i) => path.startsWith(i.href))?.label ?? "This screen";
+  return (
+    <div className="mx-auto mt-16 max-w-[560px] rounded-[28px] bg-[var(--surface)] p-10 text-center" style={{ boxShadow: "var(--elev-1)" }}>
+      <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-[var(--primary-container)] text-[var(--on-primary-container)]">
+        <MIcon name="lock" size={26} />
+      </span>
+      <h1 className="mt-5 text-[26px] leading-8 text-[var(--on-surface)]">{label} isn’t part of the {PERSONAS_UI[role].view.toLowerCase()}</h1>
+      <p className="mt-2 text-[15px] leading-6 text-[var(--muted)]">{PERSONAS_UI[role].home}</p>
+      <div className="mt-6 flex flex-wrap justify-center gap-2">
+        <Link href="/overview" className="btn btn-primary">Go to my overview</Link>
+        {owners.map((r) => (
+          <button key={r} className="btn btn-outline" onClick={() => void setRole(r)}>
+            Switch to {PERSONAS_UI[r].view}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

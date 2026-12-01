@@ -1,7 +1,7 @@
 import { getStore } from "@/lib/store";
 import { buildSummary } from "@/lib/governance";
 import * as metrics from "@/lib/metrics";
-import { OverviewClient } from "./_overview/OverviewClient";
+import { OverviewByRole } from "./_overview/OverviewByRole";
 
 export const dynamic = "force-dynamic";
 
@@ -23,5 +23,5 @@ export default async function Page() {
     controls: s.controls(),
     findings: findings.filter((f) => f.status === "open" || f.status === "retesting").slice(0, 6),
   };
-  return <OverviewClient initial={JSON.parse(JSON.stringify(initial))} />;
+  return <OverviewByRole initial={JSON.parse(JSON.stringify(initial))} />;
 }
